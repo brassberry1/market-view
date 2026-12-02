@@ -1,0 +1,393 @@
+{
+  "version": "2.14.2",
+  "notes": [
+    "Importing a holding statement (PDF, CSV or Excel) now reads the account details too: holder name, BO ID / DP ID + Client ID, DP / broker name from the letterhead, address, phone, e-mail and PAN of the holder (never the DP's own PAN / CIN / phone), holder type, second / third holder, nominee status, branch, trading code and holdings-as-on date.",
+    "If no one with that name exists, the person and a sub-folder for that broker are created with all these fields filled. For an existing person / sub-folder only empty fields are filled; a value that differs is shown as an unticked suggestion. Everything is shown at the top of Review import with Create / Fill ticks and can be edited first.",
+    "Re-uploads find the same sub-folder by BO ID / demat number (or trading code at that broker) first, then by exact name + broker, so nothing is duplicated. Sub-folder forms gain DP name, holder type, account status, second / third holder, nominee, branch and holdings-as-on fields."
+  ],
+  "history": [
+    {
+      "version": "2.14.2",
+      "notes": [
+        "Importing a holding statement (PDF, CSV or Excel) now reads the account details too: holder name, BO ID / DP ID + Client ID, DP / broker name from the letterhead, address, phone, e-mail and PAN of the holder (never the DP's own PAN / CIN / phone), holder type, second / third holder, nominee status, branch, trading code and holdings-as-on date.",
+        "If no one with that name exists, the person and a sub-folder for that broker are created with all these fields filled. For an existing person / sub-folder only empty fields are filled; a value that differs is shown as an unticked suggestion. Everything is shown at the top of Review import with Create / Fill ticks and can be edited first.",
+        "Re-uploads find the same sub-folder by BO ID / demat number (or trading code at that broker) first, then by exact name + broker, so nothing is duplicated. Sub-folder forms gain DP name, holder type, account status, second / third holder, nominee, branch and holdings-as-on fields."
+      ]
+    },
+    {
+      "version": "2.14.1",
+      "notes": [
+        "DP holding statement PDFs (e.g. Mehta Equities / CDSL): only real security rows with a valid ISIN, quantity, rate and value are imported. Address, phone, client / BO ID, header, Total / Grand Total, notes and page-footer lines are no longer imported as shares.",
+        "Pledged shares are added to the same holding's quantity (marked \"includes pledged\") instead of a duplicate row; each row gets its ISIN as code and the statement rate as current price, and the account holder's name is offered for the folder.",
+        "Find symbols online now also replaces ISIN codes with NSE symbols; ETFs held in demat stay stocks; the import source is read from the statement's letterhead."
+      ]
+    },
+    {
+      "version": "2.14.0",
+      "notes": [
+        "Live market: new screen and a ticker bar under the top bar (Nifty 50, Sensex, Bank Nifty, India VIX, USD/INR, gold, crude and your watchlist). Auto-updates every 20 s while NSE is open (5 min when closed) or at 10 s / 30 s / 1 min / 5 min; ticks flash green / red; pauses in the background and when you press Pause.",
+        "Stocks you hold are refreshed live in rotating batches of 20 and update Home, Stocks and Holdings; gainers and losers of your holdings are listed on the Live market screen.",
+        "Search now has five engines: Everything, Live stocks (Yahoo Finance), Mutual funds (all AMFI schemes, with NAV and returns), News (Google News) and Web (Google, Screener, Moneycontrol, Economic Times, TradingView, NSE, BSE, Trendlyne and more). Quote sheet with intraday chart, day / 52-week range, watchlist star and links to other sites.",
+        "Seven new theme kits: Ledger Paper, Terminal, Royal Gold, Sakura Pop, Cyber Edge, Nordic Frost and Solar Flare. The font picker and the Light / Dark / custom menu-colour setting still override a kit's own font and menu surfaces."
+      ]
+    },
+    {
+      "version": "2.13.17",
+      "notes": [
+        "Adds recurring weekly or monthly MF SIP installments, optional duration and automatic historical-NAV accrual when the app opens.",
+        "Keeps the original MF investment as a separate base and applies renewal-advice rates to the new FD only.",
+        "Adds a Light/Dark menu-colour shortcut to navigation."
+      ]
+    },
+    {
+      "version": "2.13.16",
+      "notes": [
+        "Dashboard and family views reuse portfolio summaries during a render, avoiding repeated calculations for the same person or folder.",
+        "Avoids rebuilding the full screen after refreshes that produce no new exchange prices."
+      ]
+    },
+    {
+      "version": "2.13.15",
+      "notes": [
+        "Adds MF SIP installment unit calculation from historical NAV using amount and date.",
+        "Uses the latest available NAV on or before the selected date and keeps manual unit entry available."
+      ]
+    },
+    {
+      "version": "2.13.14",
+      "notes": [
+        "Fixes the startup ReferenceError that left the app shell visible without a rendered dashboard or working controls.",
+        "Shows an add-stock message instead of repeatedly rerendering the Candlestick Patterns screen when no stocks are saved."
+      ]
+    },
+    {
+      "version": "2.13.13",
+      "notes": [
+        "Combines Stock Analysis, Candlestick Patterns, and every fundamental section in one analysis menu.",
+        "Removes the separate Candlestick navigation destination and dashboard tile.",
+        "Keeps old Stock Analysis and Candlestick links working by opening the matching combined-menu section."
+      ]
+    },
+    {
+      "version": "2.13.12",
+      "notes": [
+        "Adds current, theme-coloured and distinct-colour menu icon choices.",
+        "Keeps theme-based, light, dark and custom menu background choices."
+      ]
+    },
+    {
+      "version": "2.13.11",
+      "notes": [
+        "Extends the minimum animated startup screen to 7 seconds.",
+        "Shows the existing fingerprint/PIN app-lock prompt after the splash fades."
+      ]
+    },
+    {
+      "version": "2.13.10",
+      "notes": [
+        "Restores an Exit / Stay confirmation for every exit attempt.",
+        "Adds light, dark and user-selected custom menu colours while preserving theme-following mode.",
+        "Keeps the animated 5-second startup screen and removes the Open-again screen."
+      ]
+    },
+    {
+      "version": "2.13.9",
+      "notes": [
+        "Removes the closed-screen fallback after exit.",
+        "Uses direct close or blank-page fallback without an Open-again button.",
+        "Keeps the 5-second startup splash."
+      ]
+    },
+    {
+      "version": "2.13.8",
+      "notes": [
+        "Keeps the animated startup splash for 5 seconds.",
+        "Removes exit confirmation and the Open-again screen."
+      ]
+    },
+    {
+      "version": "2.13.7",
+      "notes": [
+        "Merges Stock Analysis into Fundamental & Stock Analysis as the first secondary menu.",
+        "Old Stock Analysis links now open the Stock Analysis subsection automatically.",
+        "The separate main-menu Stock Analysis entry is removed."
+      ]
+    },
+    {
+      "version": "2.13.6",
+      "notes": [
+        "Adds a 260 ms clicked-tile zoom animation for quick tiles, drawer routes, popup menus and secondary pattern / field tiles.",
+        "Respects reduced-motion settings and keeps the existing keyboard focus and navigation behavior."
+      ]
+    },
+    {
+      "version": "2.13.5",
+      "notes": [
+        "Adds separate Fundamental analysis menu and secondary field sections for company, valuation, performance, metrics, historical P/E and shareholding.",
+        "Unavailable source fields remain explicitly marked rather than estimated."
+      ]
+    },
+    {
+      "version": "2.13.4",
+      "notes": [
+        "Adds a Candlestick patterns destination with a pattern menu and family-wide latest-candle scan.",
+        "Explains bullish, bearish and neutral patterns with support / resistance context and confirmation guidance."
+      ]
+    },
+    {
+      "version": "2.13.3",
+      "notes": [
+        "Adds a richer animated startup splash with a staged logo reveal, ripples, orbit accents and an animated market graph.",
+        "Preserves tap-to-skip and reduced-motion behavior."
+      ]
+    },
+    {
+      "version": "2.13.2",
+      "notes": [
+        "Adds Settings > Theme > Menu colour: Default follows the app theme; Dark makes navigation menus, sidebar and tab bar dark independently.",
+        "Adds a Reminders destination and dashboard card for FD maturities and demat accounts missing DP IDs.",
+        "Keeps PDF charts enabled by default and allows them to be omitted from supported PDFs."
+      ]
+    },
+    {
+      "version": "2.13.1",
+      "notes": [
+        "Six more fonts in Settings › Theme › Font, all working offline: Roboto, IBM Plex Sans, Plus Jakarta Sans and Source Sans 3 (numbers line up neatly in tables), plus Mukta and Noto Sans Devanagari, which also show Hindi names properly. Inter is marked Recommended.",
+        "Mutual fund statement PDF: the Folio summary now lists folios person by person in the same order as the scheme table, and schemes without a folio number from different fund houses are no longer merged into one row."
+      ]
+    },
+    {
+      "version": "2.13.0",
+      "notes": [
+        "On a laptop or desktop the app now uses the full screen width: a permanent left sidebar with icons and labels (Settings and your account at the bottom) that collapses to a slim icon rail, in light, dark or theme colours. Dashboard cards, Settings and other screens spread across several columns.",
+        "Eight navigation styles for phones and tablets, chosen in Settings › Theme with previews: Side menu, Grid menu, Tab bar, FAB menu, Bottom sheet, Three dots, and new Side rail (slim rectangular icon rail) and Rudder (big centre button with screens either side). The Tab bar now stays fixed at the bottom in every layout.",
+        "Settings › Theme now holds every look option on one page: colour theme kits and all colour themes, grid / layout, navigation menu, font, background pattern, card style, corners and data style, each with a small preview. All existing themes are kept.",
+        "13 font choices, all working offline: theme default, System, Poppins, Montserrat and new Inter, Nunito, DM Sans, Outfit, Manrope, Lora, JetBrains Mono, Classic serif and Rounded system.",
+        "The Harbor theme (green and blue, rounded cards, Poppins text) is back.",
+        "Changing a theme, font or style no longer re-draws the whole screen or starts a Google Drive upload on every tap, so switching is instant."
+      ]
+    },
+    {
+      "version": "2.12.7",
+      "notes": [
+        "Adds six independently selectable primary navigation layouts and keeps colour-theme controls in Settings.",
+        "Expands the whole-family PDF to include full masked profiles and all holdings, with optional portfolio charts or data-only PDFs.",
+        "Adds a multi-sheet Excel workbook export for the selected scope and its documents / reports."
+      ]
+    },
+    {
+      "version": "2.12.6",
+      "notes": [
+        "Mutual fund names in holding rows wrap up to three lines, with the value and P&L column kept separate."
+      ]
+    },
+    {
+      "version": "2.12.5",
+      "notes": [
+        "Fixes Stock Analysis failing to display chart results when the five-year historical P/E average is unavailable; technical analysis still displays and the valuation comparison is shown as unavailable."
+      ]
+    },
+    {
+      "version": "2.12.4",
+      "notes": [
+        "Fixes side-menu clipping on mobile by allowing the full drawer contents to scroll and preventing navigation labels from being cut off.",
+        "Preserves the configured sidebar width on desktop."
+      ]
+    },
+    {
+      "version": "2.12.4",
+      "notes": [
+        "Fixes side-menu clipping on mobile by allowing the full drawer contents to scroll and preventing navigation labels from being cut off.",
+        "Preserves the configured sidebar width on desktop."
+      ]
+    },
+    {
+      "version": "2.12.3",
+      "notes": [
+        "A full-screen rose-gold opening screen adds a rising market chart, a warm launch palette and reduced-motion support.",
+        "The app is now named Dugar MarketView, with Dugar Family as its subtitle across the splash, browser/PWA identity, dashboard, menus, sign-in and install screens.",
+        "The launch screen keeps the rose-gold status-bar colour while it is visible, then returns to the user's chosen app theme.",
+        "Stock Analysis only analyzes shares already saved in the Stocks list; there is no free-ticker search. It combines an educational guide with live daily / weekly RSI, 20 / 50 / 200 DMAs, recent cross and candlestick checks. Current and historical P/E are read from Screener.in when available; Piotroski score entry is manual because a verified score is not in the public feed.",
+        "Mobile navigation adds a list/grid switch in the drawer, refreshed bottom tabs, floating add menu and bottom sheets, and a three-dot quick menu for search, Stock Analysis, reports, add, refresh and settings. Stock Analysis is also on the dashboard grid."
+      ]
+    },
+    {
+      "version": "2.12.2",
+      "notes": [
+        "The empty-library screen now has nine clickable journeys for family setup, manual holdings, statement imports, MF folios, FDs, search, PDF downloads, backup / restore and Google Drive sync.",
+        "Add-holdings, mutual-fund and FD journeys first guide users through creating a person and account when none exist.",
+        "Journey cards have pointer hover zoom, touch feedback, keyboard focus styling and reduced-motion support."
+      ]
+    },
+    {
+      "version": "2.12.1",
+      "notes": [
+        "Person summaries now show total amount, today's profit and total profit in the same order on the dashboard, Family screen, person view and returns table.",
+        "Person heatmap tiles and heat-tinted person cards use today's P&L when Today is selected, and overall P&L when that mode is selected."
+      ]
+    },
+    {
+      "version": "2.12.0",
+      "notes": [
+        "Four modern theme kits: Aurora Glass (deep navy glass with cyan-violet accents), Carbon Lime (dark geometric with lime highlights), Blossom (soft pink Poppins styling) and Cobalt Paper (clean blue Montserrat styling). Each kit restyles the app shell, cards, buttons, top bar, side menu, bottom bar, sheets and quick actions."
+      ]
+    },
+    {
+      "version": "2.11.2",
+      "notes": [
+        "Fix: ICICI Prudential Large Cap Fund Direct Growth (Angel One code 0P0000XWAT) was shown as ICICI Prudential Large & Mid Cap. It is now the right scheme (AMFI 120586), and holdings already saved with the wrong scheme are corrected when the app opens."
+      ]
+    },
+    {
+      "version": "2.11.1",
+      "notes": [
+        "HDFC Defence Fund (Angel One code 0P0001QYWR) is now recognised straight away as HDFC Defence Fund - Direct Plan - Growth (AMFI 151750) and priced by NAV, instead of waiting on a lookup."
+      ]
+    },
+    {
+      "version": "2.11.0",
+      "notes": [
+        "DP ID and Client ID for every broker account (Kotak, ICICI Direct, Mehta Equities, Angel One, Zerodha, IFA Planet…): add them in a sub-folder's Name / broker / DP ID form. NSDL (IN + 6 digits + 8-digit client ID) or CDSL (16-digit BO ID, split by itself) is detected; a format that looks wrong only shows a warning. Imported statements and CAS fill them in, and IDs already saved from earlier imports are split automatically.",
+        "The DP ID and Client ID are shown on Check accounts (with an 'Add DP ID' reminder), on each person's screen and profile, and in the profile / family PDFs. The client ID is masked to the last 4 digits (tap to reveal in the app).",
+        "Mutual funds now show their broker / platform (Angel One, Zerodha Coin, IFA Planet, Direct · CAMS / KFintech…), taken from the sub-folder's broker and changeable in the fund's Edit form. You'll see it on the fund rows, as filter chips and a 'By broker / platform' card on the Mutual funds screen, in the new Reports › MF by broker, in each person's profile and in the MF statement PDF.",
+        "Reports in the side menu: a new 'All reports' group lists every report and analysis view (52-week high / low, top movers, volume, all-time high / low and the rest). Tap 📌 on any of them, or on a report's own page, to add it to the side panel.",
+        "Volume report: a new 'Volume shockers' list shows stocks trading at 2× or more of their 3-month average volume today, plus a 'Volume vs average' table for all your stocks.",
+        "Search: the 🔍 button in the top bar, at the top of the side menu and on the side panel searches stocks, mutual funds (also by folio or broker), FDs, people, sub-folders (also by DP ID), screens and reports. Tap a result to open it. On a computer, Ctrl+K or / opens it too.",
+        "The side panel is bigger, with larger tiles, icons and labels and an easier-to-tap edge handle. It has a frosted 'liquid glass' look in light and dark themes (plain solid colour where the browser can't blur, or when reduced transparency is on).",
+        "New app icon: a red charging bull, used on the home screen, splash, side menu and sign-in screens."
+      ]
+    },
+    {
+      "version": "2.10.1",
+      "notes": [
+        "Angel One mutual funds fixed for good: every fund code (0P..., F0000..., also with .BO / BSE: / lowercase, in the symbol or ISIN column), MF ISINs (INF...) and scheme names (\"... Fund Direct Growth\") saved as stocks are moved to Mutual funds in every folder. The check now runs every time the app opens, loads from Drive, restores a backup or imports a statement, not only once. Undo on the Mutual funds screen puts moved funds back and they stay as stocks.",
+        "Scheme lookup: built-in list of about 300 common Indian fund codes, then the scheme name in the statement, then the Yahoo Finance fund name matched on mfapi.in (same Direct / Regular plan and Growth / IDCW option). A match is remembered so it is never asked again; NAV comes from AMFI / mfapi.in.",
+        "Funds the app cannot match for sure stay under Mutual funds (never stocks) and are listed in a highlighted \"Funds to confirm\" card on Home and on the Mutual funds screen: tap Use for the suggested scheme or Search to pick it once. A fund's scheme can be changed later from its screen (Change scheme)."
+      ]
+    },
+    {
+      "version": "2.10.0",
+      "notes": [
+        "New Downloads screen (side menu, Settings and a Home tile): one place to download everything as colourful PDFs made on the phone, nothing uploaded. Choose Whole family, one person or one sub-folder.",
+        "Download: Whole family full profile (persons, sub-folders, brokers, net worth split, holdings summary), each person's personal details and holdings (PAN, Aadhaar, bank and demat numbers masked, last 4 shown), Mutual fund statement with folio numbers and XIRR, Fixed deposit statement (bank, FD no., holder, nominee, maturity, renewal), stocks, other assets, all holdings, every report (net worth & returns, gainers / losers, volume, 52-week, all-time high, non-performers, biggest holdings, events & dividends, new listings, not trading, insights, sector, market cap, asset mix, FD ladder, income, tax view) and an index of your Documents.",
+        "Download all as one combined PDF or as a ZIP of separate PDFs; Share sends a PDF straight to WhatsApp or email where the phone supports it. PDFs have a coloured header, coloured section titles, striped tables, green / red gains and losses, totals, page numbers and the ₹ sign with lakh formatting.",
+        "Mutual fund folio numbers: kept for every fund (read from CAS / RTA / broker statements with a folio column, or typed in the fund's Edit form) and shown on the fund rows, in each holder's line and in every MF PDF. The same scheme in two folios stays as two holdings.",
+        "Angel One fix: codes like 0P0001RK6R are mutual funds (Morningstar fund ids), not shares. They are now imported as mutual funds, and ones already saved as stocks are moved to Mutual funds once (Undo on the Mutual funds screen). 0P0001RK6R = HDFC Pharma and Healthcare Fund - Direct Plan - Growth (AMFI 152082). Other codes are looked up automatically; if a fund cannot be matched for sure you pick the scheme once and the app remembers it. They are priced by NAV and no longer appear in Not trading."
+      ]
+    },
+    {
+      "version": "2.9.0",
+      "notes": [
+        "Accounts with encrypted Google Drive sync, no Dugar server: choose a User ID, sign in with your Gmail (Google checks it is yours and verified) and set a password. Your whole portfolio is encrypted on the phone and saved only in a hidden app folder of your own Google Drive.",
+        "A Recovery Key is shown once when you create the account: copy it, download it or email it to yourself. It is the only way back in if you forget the password (sign-in screen › Forgot password?).",
+        "The app opens with a sign-in screen (User ID + password, or fingerprint / Face ID on that device). Changes are saved to Drive by themselves a few seconds later; when you open the app, a newer copy from another device is loaded. If both changed, you choose which copy to keep. Settings › Account: Sync now, Restore from Drive, Sign out.",
+        "New phone or computer: Account › I already have an account, sign in with Google and enter your password. Forgot User ID? Sign in with Google: it is shown and can be emailed to your Gmail.",
+        "Without an account everything works as before, only on this device."
+      ]
+    },
+    {
+      "version": "2.8.3",
+      "notes": [
+        "New 'Maturity instruction' on every FD: Auto renewal, Withdraw on maturity or Not sure. Scanning a receipt fills it in when the receipt says so.",
+        "A matured FD now asks 'Auto-renewed or Withdrawn?' on the FDs screen and the dashboard. Withdrawn marks it redeemed (paid out). Auto-renewed marks it renewed and opens 'Add renewed FD' with the same person and bank, principal = old maturity value and new dates.",
+        "The renewed FD has a box to scan or attach the bank's renewal advice: it fills in the new FD and the copy is saved in Documents with both the old and the new FD. 'View renewal copy' opens it; each FD links to the one it renewed and the one it became (renewal chain).",
+        "If the FD was set to auto-renew and no renewal copy is attached yet, the app gently reminds you and shows '📎 Attach renewal copy' on the FD."
+      ]
+    },
+    {
+      "version": "2.8.2",
+      "notes": [
+        "FDs screen is now grouped Person › Bank: each person (e.g. Indra Devi Dugar) with their FD total, and under them one group per bank (Kotak, Union Bank, HDFC Bank, SBI…) with its count and total, then the FDs. 'By maturity' switches back to one list.",
+        "Adding an FD (by hand or by scanning) puts it under the holder's person automatically. The name on the receipt is matched even with scanning slips (e.g. 'YINORA DEVI DUGAR' is Indra Devi Dugar); when no person matches surely, you pick one or add a new person.",
+        "Bank names are shortened for the groups: Union Bank of India → Union Bank, HDFC Bank Ltd → HDFC Bank, Kotak Mahindra Bank → Kotak, State Bank of India → SBI, and so on. Existing FDs are grouped the same way."
+      ]
+    },
+    {
+      "version": "2.8.1",
+      "notes": [
+        "FD scan reads Union Bank 'Term Deposit Advice' screenshots and PDFs: bank, holder name, FD number, principal, interest rate, tenure, value date, maturity date and maturity value, plus 'Fresh Renewal'. Before, only the FD number was found.",
+        "Better scanning of light grey and small text: the photo is enlarged 2-3x, turned grey and its contrast raised before reading. If the FD table is still unread, its value row is read again cell by cell. PDFs use their text first and are scanned only if that has too little.",
+        "Tables with the headings in one row and the values in the row below (TDR a/c No, Tenure, Interest Rate, Principal, Value Date, Maturity Date, Maturity Value) are now read by column. Dates like 2025-02-05 or 20250205 work, and a rate read as '67' is taken as 6.7.",
+        "Renewal advice: when the printed tenure (e.g. 456 days) does not match the value date, the FD's start is set to maturity date minus tenure (the current term). The first deposit date, CIF and payout account go into Notes."
+      ]
+    },
+    {
+      "version": "2.8.0",
+      "notes": [
+        "Themes now has its own place: a 'Themes' entry (marked NEW) in the side menu, a Themes button in the bottom bar, a Themes quick tile, and 'All themes' at the top of Settings. The screen shows a preview tile for every theme kit; tap one to apply it.",
+        "Two new full theme kits: Atom (charcoal top band and balance card, white rounded cards, mint-to-teal buttons, outline icons, Poppins font) and Gadget (deep navy panels, white cards, green buttons, orange and purple icon chips, pill-shaped inputs, Montserrat font). The fonts are built into the app, so they work offline.",
+        "New + button on every screen: tap it for Add stock, Add mutual fund, Add FD, Other asset (PPF, EPF, NPS, gold, bonds, property, crypto) or Import statement. It sits above the bottom bar and follows the theme.",
+        "FDs: a matured FD is never closed by itself any more. It stays in net worth and every total at its maturity value, marked 'Matured – not redeemed', until you mark it Redeemed (paid out) or Renewed. 'Closed (paid out)' is now called 'Redeemed'.",
+        "FD receipt scan: amounts are read from the same row as 'Maturity Amount' (INR / Rs / ₹, commas, decimals). Years, dates, PIN codes, phone, account and FD numbers are no longer taken as amounts, so a receipt no longer fills 2027 as the maturity amount. When no principal is printed it is worked out from the maturity amount, rate and tenure (quarterly compounding).",
+        "Fix: today's profit could show lakhs too much. A missing previous close (saved as empty) was read as 0, so the whole value of a stock or fund counted as today's gain. Today's change now counts only qty × (price − previous close) from today's quotes; stale quotes, old NAVs, FDs, PPF, EPF and property add nothing, and any single holding moving more than 25% in a day is left out and flagged."
+      ]
+    },
+    {
+      "version": "2.7.9",
+      "notes": [
+        "FDs: a matured FD can now be marked Closed (paid out) or Renewed. Closed and renewed FDs no longer count in net worth or any total, and stay listed on the FDs screen under 'Closed / renewed'.",
+        "FD renewal: one tap on 'Add renewed FD' opens a new FD with the same bank, folder and nominee, principal = the old maturity value and start date = the old maturity date.",
+        "Reports › New listings: stocks you hold that listed in the last 12 months, with listing date, approximate listing price (first month close), current price, 1-month return, return since listing and your return.",
+        "New 'Not trading' list (Reports, Menu and the side menu): held stocks with no price found, no trade for 90 days, or zero volume for 3 months, with the reason for each. You can move them into a 'Not trading' sub-folder (with Undo) or set your own value per share.",
+        "Themes: new Themes section (Menu › Themes and the top of Settings) with preview tiles for Default, Mint and Midnight; tap to apply. Mint: light fintech look with mint-to-teal cards and a charcoal top bar. Midnight: navy side menu and panels, green cards, orange chips and colour icon tiles. Each theme changes cards, fonts, buttons, side menu and icons.",
+        "Optional side panel with 5 shortcuts (Menu › Side panel, off by default). Fill a slot with '+', or tap the pin next to a menu item; long-press a slot to replace or remove it.",
+        "Folder rows coloured green/red by return: on Home, each folder and person row is tinted by its overall return (Heat data style)."
+      ]
+    },
+    {
+      "version": "2.7.8",
+      "notes": [
+        "Net worth now shows the split: Stocks, MF, FD and Other (PPF, EPF, NPS, gold… only when you have them), on the Home net worth card and as new columns in the Net worth & returns table for the family and each person.",
+        "FDs: holdings that sit in a folder not under any main name were counted in the family total but missing from every person's row. They now show as a 'Not under a name' row so the table adds up; fix them in Menu › Check accounts."
+      ]
+    },
+    {
+      "version": "2.7.7",
+      "notes": [
+        "Fix: the update screen now shows only what is new since the version you have installed, grouped by version (newest first). Before, it listed every old change too, so the new items were buried."
+      ]
+    },
+    {
+      "version": "2.7.6",
+      "notes": [
+        "FD: new Nominee field. FD scan fills it when the receipt shows a nominee, otherwise it stays blank. Shown on the FD card."
+      ]
+    },
+    {
+      "version": "2.7.5",
+      "notes": [
+        "FD scan: if the name on the receipt belongs to another person than the folder picked, a warning shows with a one-tap Move to the right folder (nominee and C/O names are ignored)."
+      ]
+    },
+    {
+      "version": "2.7.4",
+      "notes": [
+        "FD scan from a photo/screenshot: reads the details table again if maturity amount or rate is missed, so maturity amount, rate and the calculated principal fill in."
+      ]
+    },
+    {
+      "version": "2.7.3",
+      "notes": [
+        "Fix: 'sorted by % change' list rows were squashed, so % and value were cut. Rows are now taller with bigger text."
+      ]
+    },
+    {
+      "version": "2.7.2",
+      "notes": [
+        "FD scan: bank name now found even when the logo is a picture (Union Bank / Vyom, IFSC codes, or any '... Bank' name).",
+        "FD scan: when the receipt has no principal, it is calculated from maturity amount, rate and dates (quarterly compounding). You can edit it before saving."
+      ]
+    },
+    {
+      "version": "2.7.1",
+      "notes": [
+        "New: Check accounts (Menu › Check accounts, or Family). Every main name with each sub-folder, its broker, holdings per type, value and last import, plus warnings: empty folders, no broker tag, duplicate names, holdings from several brokers in one folder, holdings without a folder, and entries that look like they belong to another name.",
+        "Each sub-folder can have a broker: Kotak, ICICI Direct, Mehta Equities, Angel One, Zerodha, IFA Planet, Bank / FD or Other. The menu shows it as e.g. Indra Devi Dugar › Kotak / ICICI / Mehta. Renaming 'Bank' to 'ICICI' is one tap.",
+        "Manage profiles: add a new main name (Individual / HUF / Other, colour, sub-folders), delete a profile or sub-folder (move its holdings elsewhere or delete everything), move a profile or sub-folder under another name, make a sub-folder its own profile, move selected holdings between sub-folders, reorder.",
+        "Split by broker: a folder holding Kotak and ICICI holdings together splits into separate sub-folders in one tap.",
+        "Every change keeps a copy first: Undo right away from the message, or later from Manage profiles.",
+        "Fixes: main names with no sub-folders were missing from the menu; holdings without a folder were hidden; 'Kotak' and 'Kotak Securities' were treated as different sources (statements could add copies or miss a sub-folder); moving a folder under another name could drop its broker name."
+      ]
+    }
+  ]
+}

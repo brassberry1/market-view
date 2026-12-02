@@ -1,0 +1,22 @@
+Poppins (Indian Type Foundry) and Montserrat (Julieta Ulanovsky et al.) - Latin subsets from Fontsource.
+Both are licensed under the SIL Open Font License 1.1: https://openfontlicense.org
+Bundled so the Atom and Gadget themes work offline.
+
+2.13.0: variable-weight Latin subsets from Fontsource (https://fontsource.org), all under the
+SIL Open Font License 1.1 (https://openfontlicense.org), bundled so Settings > Theme > Font works offline:
+- Inter (Rasmus Andersson)                       inter-latin-var.woff2
+- Nunito (Vernon Adams, Cyreal, Jacques Le Bailly) nunito-latin-var.woff2
+- DM Sans (Colophon Foundry, Jonny Pinhorn)      dmsans-latin-var.woff2
+- Outfit (Outfit.io, Rodrigo Fuenzalida)         outfit-latin-var.woff2
+- Manrope (Mikhail Sharanda)                     manrope-latin-var.woff2
+- Lora (Cyreal)                                  lora-latin-var.woff2
+- JetBrains Mono (JetBrains)                     jetbrainsmono-latin-var.woff2
+
+2.13.1: Latin (and for Mukta / Noto Sans Devanagari also Devanagari) subsets from Fontsource
+(https://fontsource.org), all under the SIL Open Font License 1.1 (https://openfontlicense.org):
+- Roboto (Christian Robertson, Google)           roboto-latin-var.woff2
+- IBM Plex Sans (IBM, Mike Abbink, Bold Monday)  ibmplexsans-latin-var.woff2
+- Plus Jakarta Sans (Tokotype)                   plusjakartasans-latin-var.woff2
+- Source Sans 3 (Paul D. Hunt, Adobe)            sourcesans3-latin-var.woff2
+- Mukta (Ek Type)                                mukta-latin-400/600/700.woff2, mukta-devanagari-400/600/700.woff2
+- Noto Sans Devanagari (Google)                  notosansdevanagari-latin-var.woff2, notosansdevanagari-devanagari-var.woff2
