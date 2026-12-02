@@ -30,8 +30,9 @@
  * 2.14.3: after an update, open windows are reloaded once; cache misses revalidate with the server.
  * 2.14.4: bull & bear cover opening screen; img/cover-bull-bear.webp precached (the .jpg fallback is cached on first use).
  * 2.14.5: day change guards (previous NAV from mfapi history, Last session label) and matured FDs kept until marked redeemed.
+ * 2.14.6: Sovereign Gold Bonds and bonds as their own asset classes (screens, forms, detection from demat holdings).
  * Bump VERSION whenever any shell file changes so clients pick up the new build. */
-var VERSION = 'mv-web-v2.14.5';
+var VERSION = 'mv-web-v2.14.6';
 var SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/themes2.css', 'js/market.js',

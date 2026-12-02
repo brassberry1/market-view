@@ -1,11 +1,19 @@
 {
-  "version": "2.14.5",
+  "version": "2.14.6",
   "notes": [
-    "Day change fixed: a missing previous close or NAV (saved as empty in the price cache) no longer counts the whole holding value as today's gain. Only a real previous price counts; a move over ±25% for a stock or ±15% for a fund is treated as bad data and left out (⚠ shown); statement and manual prices never give a day change.",
-    "Mutual funds now show a day change: the app fetches the last two weeks of NAVs, so the previous NAV is known (used only when it is at most 7 days older). When the market is closed the Home figures say \"Last session\" instead of \"Today\", and stocks with no known move are left out of advances / declines and movers.",
-    "Matured FDs are never closed on their own: they stay listed with a MATURED badge and keep counting in net worth (at the maturity value) and in every FD total until you tap \"Mark redeemed\" or \"Renewed\"."
+    "Sovereign Gold Bonds (SGBs) and bonds are now their own asset types, each with its own screen (Menu › Sovereign Gold Bonds / Bonds), its own share in the net worth split and asset allocation, and its own section in the PDF statements. The screens show on their own when you hold an SGB or bond; otherwise tick Settings › SGBs & bonds › Show SGBs / Show Bonds. \"Add SGB\" and \"Add bond\" are always in the + menu and in Add investment.",
+    "SGB: series, grams, issue price, issue date and maturity (issue + 8 years), with the 2.5% a year interest paid half-yearly: interest received so far and the next payout are shown. Value = live NSE / BSE price of the SGB symbol (e.g. SGBFEB32IV) when it loads, else your price per gram, else the issue price. Bond / NCD / G-sec / T-bill: face value, quantity, purchase price, coupon %, frequency and maturity, with accrued coupon and next coupon; value = live price for a listed bond, else your price, else face value. Matured SGBs and bonds keep counting in net worth until you tap \"Mark redeemed\", like FDs.",
+    "SGBs and bonds in your holdings are found automatically: demat rows such as SGBFEB32IV, \"Sovereign Gold Bond\", government-security ISINs (IN0020…), debenture ISINs (INE…07 / 08…), \"8.30% … Tax Free Bonds 2027\", GOI, T-bill and NCD names move from Stocks (and Other › Gold entries named SGB) to SGBs / Bonds, once on this update and on every import. Normal shares, ETFs and funds (even \"Bharat Bond ETF\" or a company named … Bonds Ltd) stay where they are. Nothing is deleted: a safety copy is kept and the message offers Undo; each moved holding also has \"Move back to stocks\"."
   ],
   "history": [
+    {
+      "version": "2.14.6",
+      "notes": [
+        "Sovereign Gold Bonds (SGBs) and bonds are now their own asset types, each with its own screen (Menu › Sovereign Gold Bonds / Bonds), its own share in the net worth split and asset allocation, and its own section in the PDF statements. The screens show on their own when you hold an SGB or bond; otherwise tick Settings › SGBs & bonds › Show SGBs / Show Bonds. \"Add SGB\" and \"Add bond\" are always in the + menu and in Add investment.",
+        "SGB: series, grams, issue price, issue date and maturity (issue + 8 years), with the 2.5% a year interest paid half-yearly: interest received so far and the next payout are shown. Value = live NSE / BSE price of the SGB symbol (e.g. SGBFEB32IV) when it loads, else your price per gram, else the issue price. Bond / NCD / G-sec / T-bill: face value, quantity, purchase price, coupon %, frequency and maturity, with accrued coupon and next coupon; value = live price for a listed bond, else your price, else face value. Matured SGBs and bonds keep counting in net worth until you tap \"Mark redeemed\", like FDs.",
+        "SGBs and bonds in your holdings are found automatically: demat rows such as SGBFEB32IV, \"Sovereign Gold Bond\", government-security ISINs (IN0020…), debenture ISINs (INE…07 / 08…), \"8.30% … Tax Free Bonds 2027\", GOI, T-bill and NCD names move from Stocks (and Other › Gold entries named SGB) to SGBs / Bonds, once on this update and on every import. Normal shares, ETFs and funds (even \"Bharat Bond ETF\" or a company named … Bonds Ltd) stay where they are. Nothing is deleted: a safety copy is kept and the message offers Undo; each moved holding also has \"Move back to stocks\"."
+      ]
+    },
     {
       "version": "2.14.5",
       "notes": [

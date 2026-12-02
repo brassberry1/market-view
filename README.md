@@ -1,8 +1,16 @@
-# Dugar MarketView (web app) v2.14.5
+# Dugar MarketView (web app) v2.14.6
 
 **Dugar MarketView** · Dugar Family
 
 Family portfolio tracker (stocks, MFs, FDs, PPF/EPF/NPS…). Static PWA: all data stays in the browser on the device; optional account (2.9.0) keeps an encrypted copy in the user's own Google Drive (no server).
+
+## New in 2.14.6
+
+- **SGBs and bonds as asset classes:** stored as `type: 'other'` with `subtype: 'sgb'` / `'bond'` (older app versions still show them as Other at `invested` / `currentValue`, which the forms keep in step) and the stock field names `qty`, `avgPrice`, `symbol`, `exchange`, `isin`, `lastPrice`, `manualPrice`. `Core.viewClass` returns `'sgb'` / `'bond'`, so they get their own row in the net worth split, allocation, Net worth & returns table, holdings chips, the Viewing filter and the PDF statements (family / person / all holdings, plus *Sovereign Gold Bonds* and *Bonds* statements when held). Screens: tabs `sgbs` and `bonds` (`renderDebt`), forms `openDebtForm`.
+- **Show / hide:** the screens and menu entries show automatically when a holding exists (`Core.hasDebt`); otherwise Settings › *SGBs & bonds* › *Show SGBs* / *Show Bonds* (`settings.showSgb` / `showBond`). *Add SGB* / *Add bond* are always in the + menu and *Add investment*; Other › Gold is now plain gold.
+- **SGB maths:** `Core.sgbInterest` — 2.5% a year (`h.rate`) on `issuePrice × qty`, paid every 6 months from `issueDate` up to `maturityDate` (default issue + 8 years); payouts before `buyDate` are not counted. `Core.sgbMetrics` values at the live quote of the SGB symbol (NSE series `GB` through the NSE / BSE path), else `manualPrice`, else statement / issue price; day change uses the same guarded `dayMove` as stocks. Yahoo Finance has no SGB data (`SGBFEB32IV.NS` returns "No data found"), so SGB / bond symbols get no one-by-one Yahoo retry.
+- **Bond maths:** `Core.bondCoupon` counts coupon dates back from `maturityDate` (`couponFreq` yearly / half-yearly / quarterly / monthly / none) for accrued and next coupon; `Core.bondMetrics` values at live price (listed), else `manualPrice`, else `lastPrice`, else `faceValue`. A matured SGB / bond stays in net worth (a bond at face value) until `debtStatus: 'redeemed'` (`Core.holdingInactive`).
+- **Detection:** `Core.debtKind(h)` (conservative: equity-share ISINs `IN[E9]….0[1-6]…`, ETFs / funds and "… Bonds Ltd" names are never debt). `C.migrate` runs `Core.reclassifyDebt` once (`settings.debt2146`, copy in `fp_state_v1_pre2146`, Undo toast; `debtFrom` / `debtKeep` make it reversible and never repeated); imports convert in `draftToHolding` and the snapshot diff matches saved SGBs / bonds to statement rows. Tests: `node tests/sgbbond.test.js`.
 
 ## New in 2.14.5
 
