@@ -27,6 +27,7 @@
  * 2.13.15: calculates MF SIP installment units from historical NAV for the entered amount and date.
  * 2.13.16: reuses portfolio summaries during each render and avoids redundant post-refresh renders.
  * 2.13.17: auto-accrues scheduled MF SIP installments, shows renewal FD rates in the renewal chain, and adds a navigation menu-colour toggle.
+ * 2.14.3: after an update, open windows are reloaded once; cache misses revalidate with the server.
  * Bump VERSION whenever any shell file changes so clients pick up the new build. */
 var VERSION = 'mv-web-v2.14.3';
 var SHELL = [
@@ -56,7 +57,12 @@ self.addEventListener('install', function (e) {
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.filter(function (k) { return k.indexOf('mv-web-') === 0 && k !== VERSION; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+  }).then(function () { return self.clients.claim(); }).then(function () {
+    // 2.14.3: open windows still run the old build; reload them once so the new version shows right away
+    return self.clients.matchAll({ type: 'window' }).then(function (cs) {
+      cs.forEach(function (c) { try { if (c.navigate) c.navigate(c.url); } catch (err) { } });
+    });
+  }));
 });
 
 self.addEventListener('fetch', function (e) {
@@ -73,7 +79,7 @@ self.addEventListener('fetch', function (e) {
   }
   e.respondWith(caches.match(req, { cacheName: VERSION, ignoreSearch: true }).then(function (hit) {
     if (hit) return hit;
-    return fetch(req).then(function (res) {
+    return fetch(req, { cache: 'no-cache' }).then(function (res) {
       if (res && res.ok && res.type === 'basic') { var copy = res.clone(); caches.open(VERSION).then(function (c) { c.put(req, copy); }); }
       return res;
     });
