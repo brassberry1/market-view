@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Dugar MarketView · Dugar Family</title>
-<meta name="theme-color" content="#21171b">
+<meta name="theme-color" content="#111111">
 <meta name="description" content="Dugar MarketView · Dugar Family: track family stocks, mutual funds, FDs and more. Data stays on your device.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -29,6 +29,7 @@
   } catch (e) {}
 })();
 </script>
+<link rel="preload" as="image" href="img/cover-bull-bear.webp" type="image/webp">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/themes2.css">
 <script>
@@ -67,28 +68,17 @@
 </head>
 <body>
 <div id="splash" class="splash" aria-hidden="true">
-  <div class="splash-in">
-    <div class="splash-logo-shell">
-      <i class="splash-ripple splash-ripple-a"></i>
-      <i class="splash-ripple splash-ripple-b"></i>
-      <div class="splash-orbit"><i></i><i></i><i></i></div>
-      <img src="icons/icon-192.png" alt="" width="104" height="104">
+  <!-- 2.14.4: full-screen bull & bear cover; the title sits in the dark band under "FACTOR 68" (image y ~1190-1300 of 1376) -->
+  <div class="splash-stage">
+    <picture>
+      <source srcset="img/cover-bull-bear.webp" type="image/webp">
+      <img class="splash-cover" src="img/cover-bull-bear.jpg" alt="" width="768" height="1376" decoding="async" fetchpriority="high">
+    </picture>
+    <div class="splash-title" aria-label="Dugar Family Portfolio">
+      <div class="splash-l1"><span class="cw"><span style="--i:0">D</span><span style="--i:1">u</span><span style="--i:2">g</span><span style="--i:3">a</span><span style="--i:4">r</span></span> <span class="cw"><span style="--i:5">F</span><span style="--i:6">a</span><span style="--i:7">m</span><span style="--i:8">i</span><span style="--i:9">l</span><span style="--i:10">y</span></span></div>
+      <i class="splash-rule"></i>
+      <div class="splash-l2"><span class="cw"><span style="--i:11">P</span><span style="--i:12">o</span><span style="--i:13">r</span><span style="--i:14">t</span><span style="--i:15">f</span><span style="--i:16">o</span><span style="--i:17">l</span><span style="--i:18">i</span><span style="--i:19">o</span></span></div>
     </div>
-    <div class="splash-kicker">MARKET TRACKER · PORTFOLIO</div>
-    <div class="splash-t">Dugar MarketView</div>
-    <div class="splash-s">Dugar Family</div>
-    <div class="splash-bar"><i></i></div>
-  </div>
-  <div class="splash-market" aria-hidden="true">
-    <svg viewBox="0 0 760 220" preserveAspectRatio="none">
-      <defs><linearGradient id="splashGold" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#f0c8b7"/><stop offset="1" stop-color="#c99465"/></linearGradient></defs>
-      <path class="splash-grid" d="M0 45h760M0 100h760M0 155h760M80 0v220M230 0v220M380 0v220M530 0v220M680 0v220"/>
-      <path class="splash-area" d="M0 178 70 160 130 172 195 126 255 145 315 112 380 125 445 80 500 102 565 55 625 76 700 28 760 40v180H0z"/>
-      <path class="splash-trend" d="M0 178 70 160 130 172 195 126 255 145 315 112 380 125 445 80 500 102 565 55 625 76 700 28 760 40"/>
-      <g class="splash-candles">
-        <path d="M115 96v61m-18 10v-38h36v28h-36zM283 74v66m-18 14v-42h36v29h-36zM456 44v70m-18 15V86h36v27h-36zM640 15v75m-18 16V62h36v29h-36z"/>
-      </g>
-    </svg>
   </div>
   <div class="splash-skip">Tap to skip</div>
 </div>

@@ -1,11 +1,17 @@
 {
-  "version": "2.14.3",
+  "version": "2.14.4",
   "notes": [
-    "Broker \"Client Holding Report\" PDFs (Scrip Name | Buy Qty | Avg Price | Buy Value | CMP | Current Value, e.g. Mehta Equities) are read properly: only table rows whose numbers check out (qty × CMP = current value) are imported, with avg price, buy value and CMP. The letterhead address, Board / Fax phone numbers, client line and Total are never imported as shares.",
-    "Every imported share is checked online: the app searches NSE / BSE and compares the live price with the statement price, so the right company is picked (INDIAN RAILWAY at ₹82 = IRFC, not IRCTC; the two TATA MOTORS lines = TMCV and TMPV). Each row shows \"✓ listed share\" or \"⚠ not found online\"; a row not confirmed by the statement's own numbers and not found online is unticked.",
-    "Address / phone lines are skipped in pasted text and any other PDF too; two shares with the same short name are no longer merged."
+    "New opening cover: the gold bull and silver bear on dark suede fills the screen (whole picture on wide screens), with \"Dugar Family Portfolio\" rising in letter by letter in engraved gold under it, with a soft shimmer. Tap anywhere to skip; it still closes on its own after 7 seconds, then the PIN / fingerprint prompt shows.",
+    "With Reduce Motion turned on in the phone or computer settings, the cover shows without animation. The cover picture is saved for offline use."
   ],
   "history": [
+    {
+      "version": "2.14.4",
+      "notes": [
+        "New opening cover: the gold bull and silver bear on dark suede fills the screen (whole picture on wide screens), with \"Dugar Family Portfolio\" rising in letter by letter in engraved gold under it, with a soft shimmer. Tap anywhere to skip; it still closes on its own after 7 seconds, then the PIN / fingerprint prompt shows.",
+        "With Reduce Motion turned on in the phone or computer settings, the cover shows without animation. The cover picture is saved for offline use."
+      ]
+    },
     {
       "version": "2.14.3",
       "notes": [

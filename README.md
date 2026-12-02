@@ -1,8 +1,12 @@
-# Dugar MarketView (web app) v2.14.3
+# Dugar MarketView (web app) v2.14.4
 
 **Dugar MarketView** · Dugar Family
 
 Family portfolio tracker (stocks, MFs, FDs, PPF/EPF/NPS…). Static PWA: all data stays in the browser on the device; optional account (2.9.0) keeps an encrypted copy in the user's own Google Drive (no server).
+
+## New in 2.14.4
+
+- **Opening cover:** the start-up splash (`#splash` in `index.html`, styles in `css/app.css`) is now a full-screen bull & bear cover (`img/cover-bull-bear.webp`, `.jpg` fallback). The picture keeps its 768 × 1376 shape at full screen height, so phones crop only the side edges and wide screens show the whole picture on `#111`; the animated gold "Dugar Family Portfolio" title sits inside the picture in the dark band under "FACTOR 68", so it never overlaps it. Tap to skip and the 7-second auto-close (then app lock) are unchanged; `prefers-reduced-motion` shows it static. The `.webp` is in the service-worker `SHELL`.
 
 ## New in 2.14.3
 
