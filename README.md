@@ -1,8 +1,14 @@
-# Dugar MarketView (web app) v2.14.2
+# Dugar MarketView (web app) v2.14.3
 
 **Dugar MarketView** · Dugar Family
 
 Family portfolio tracker (stocks, MFs, FDs, PPF/EPF/NPS…). Static PWA: all data stays in the browser on the device; optional account (2.9.0) keeps an encrypted copy in the user's own Google Drive (no server).
+
+## New in 2.14.3
+
+- Broker "Client Holding Report" PDFs (Scrip Name | Buy Qty | Avg Price | Buy Value | CMP | Current Value, e.g. Mehta Equities) are read properly: only table rows whose numbers check out (qty × CMP = current value) are imported, with avg price, buy value and CMP. The letterhead address, Board / Fax phone numbers, client line and Total are never imported as shares.
+- Every imported share is checked online: the app searches NSE / BSE and compares the live price with the statement price, so the right company is picked (INDIAN RAILWAY at ₹82 = IRFC, not IRCTC; the two TATA MOTORS lines = TMCV and TMPV). Each row shows "✓ listed share" or "⚠ not found online"; a row not confirmed by the statement's own numbers and not found online is unticked.
+- Address / phone lines are skipped in pasted text and any other PDF too; two shares with the same short name are no longer merged.
 
 ## New in 2.14.2
 - **Account details from statements:** `Core.accountDetails(text)` reads the account block under a DP / broker letterhead (PDF lines, or the header lines above a CSV / XLSX table via `sheetMeta`): holder name, BO ID (CDSL 16 digits = DP ID 8 + Client ID 8; NSDL `IN` + 6 + 8), DP name (letterhead or *DP / Broker*), multi-line address, phone, e-mail, PAN (the letterhead's own PAN / phone / e-mail are excluded), holder type, account status, second / third holder, nominee status, branch, Ld code / UCC and holding-as-on date; merged into `textMeta` / `sheetMeta`.

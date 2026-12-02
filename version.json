@@ -1,11 +1,19 @@
 {
-  "version": "2.14.2",
+  "version": "2.14.3",
   "notes": [
-    "Importing a holding statement (PDF, CSV or Excel) now reads the account details too: holder name, BO ID / DP ID + Client ID, DP / broker name from the letterhead, address, phone, e-mail and PAN of the holder (never the DP's own PAN / CIN / phone), holder type, second / third holder, nominee status, branch, trading code and holdings-as-on date.",
-    "If no one with that name exists, the person and a sub-folder for that broker are created with all these fields filled. For an existing person / sub-folder only empty fields are filled; a value that differs is shown as an unticked suggestion. Everything is shown at the top of Review import with Create / Fill ticks and can be edited first.",
-    "Re-uploads find the same sub-folder by BO ID / demat number (or trading code at that broker) first, then by exact name + broker, so nothing is duplicated. Sub-folder forms gain DP name, holder type, account status, second / third holder, nominee, branch and holdings-as-on fields."
+    "Broker \"Client Holding Report\" PDFs (Scrip Name | Buy Qty | Avg Price | Buy Value | CMP | Current Value, e.g. Mehta Equities) are read properly: only table rows whose numbers check out (qty × CMP = current value) are imported, with avg price, buy value and CMP. The letterhead address, Board / Fax phone numbers, client line and Total are never imported as shares.",
+    "Every imported share is checked online: the app searches NSE / BSE and compares the live price with the statement price, so the right company is picked (INDIAN RAILWAY at ₹82 = IRFC, not IRCTC; the two TATA MOTORS lines = TMCV and TMPV). Each row shows \"✓ listed share\" or \"⚠ not found online\"; a row not confirmed by the statement's own numbers and not found online is unticked.",
+    "Address / phone lines are skipped in pasted text and any other PDF too; two shares with the same short name are no longer merged."
   ],
   "history": [
+    {
+      "version": "2.14.3",
+      "notes": [
+        "Broker \"Client Holding Report\" PDFs (Scrip Name | Buy Qty | Avg Price | Buy Value | CMP | Current Value, e.g. Mehta Equities) are read properly: only table rows whose numbers check out (qty × CMP = current value) are imported, with avg price, buy value and CMP. The letterhead address, Board / Fax phone numbers, client line and Total are never imported as shares.",
+        "Every imported share is checked online: the app searches NSE / BSE and compares the live price with the statement price, so the right company is picked (INDIAN RAILWAY at ₹82 = IRFC, not IRCTC; the two TATA MOTORS lines = TMCV and TMPV). Each row shows \"✓ listed share\" or \"⚠ not found online\"; a row not confirmed by the statement's own numbers and not found online is unticked.",
+        "Address / phone lines are skipped in pasted text and any other PDF too; two shares with the same short name are no longer merged."
+      ]
+    },
     {
       "version": "2.14.2",
       "notes": [

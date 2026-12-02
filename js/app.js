@@ -6,7 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   var STATE_KEY = 'fp_state_v1', CACHE_KEY = 'fp_cache_v1';
-  var APP_VERSION = '2.14.2';
+  var APP_VERSION = '2.14.3';
   var APP_NAME = 'Dugar MarketView', APP_FAMILY = 'Dugar Family';
   var Bridge = window.AndroidBridge || null;
   // Web build: no native bridge, so HTTP goes through js/net.js (CORS relays, queue, cache)
@@ -3163,7 +3163,7 @@
         drafts.forEach(function (d, i) {
           x += '<tr class="' + (d.include ? '' : 'off') + '" data-r="' + i + '"><td class="ck" data-label="Include"><input type="checkbox" data-k="include"' + (d.include ? ' checked' : '') + '></td>';
           x += '<td data-label="Type"><select data-k="type"><option value="stock"' + (d.type === 'stock' ? ' selected' : '') + '>Stock</option><option value="mf"' + (d.type === 'mf' ? ' selected' : '') + '>MF</option></select></td>';
-          x += '<td data-label="Symbol / code"><input data-k="' + (d.type === 'mf' ? 'schemeCode' : 'symbol') + '" value="' + esc(d.type === 'mf' ? (d.schemeCode || '') : d.symbol) + '" placeholder="' + esc(d.msId || d.isin || '') + '" style="min-width:100px">' + (d.msId ? '<small class="muted">fund code ' + esc(d.msId) + (d.schemeCode ? '' : ' · scheme looked up') + '</small>' : '') + '</td>';
+          x += '<td data-label="Symbol / code"><input data-k="' + (d.type === 'mf' ? 'schemeCode' : 'symbol') + '" value="' + esc(d.type === 'mf' ? (d.schemeCode || '') : d.symbol) + '" placeholder="' + esc(d.msId || d.isin || '') + '" style="min-width:100px">' + (d.msId ? '<small class="muted">fund code ' + esc(d.msId) + (d.schemeCode ? '' : ' · scheme looked up') + '</small>' : '') + onlineBadge(d) + '</td>';
           x += '<td data-label="Name" class="wide-cell"><input data-k="name" value="' + esc(d.name) + '" style="min-width:150px"></td>';
           x += '<td data-label="Qty / units"><input data-k="qty" type="number" step="any" value="' + esc(d.qty) + '"></td>';
           x += '<td data-label="Avg price"><input data-k="avgPrice" type="number" step="any" value="' + esc(d.avgPrice || '') + '" placeholder="' + (d.ltp ? 'LTP ' + d.ltp : '') + '"></td>';
@@ -3217,6 +3217,36 @@
         };
         if (acct) acctBind(acct, body);
       }
+      function searchMore(d) {
+        if (d._k >= d._qs.length) return Promise.resolve();
+        var q = d._qs[d._k++];
+        return yahoo('/v1/finance/search?q=' + encodeURIComponent(q) + '&quotesCount=6&newsCount=0').then(function (t) {
+          C.parseYahooSearch(t).filter(function (x) { return /\.(NS|BO)$/.test(x.yahoo); }).forEach(function (x) { if (!d._cands.some(function (c) { return c.yahoo === x.yahoo; })) d._cands.push(x); });
+        }).catch(function () { }).then(function () { return d._cands.length ? null : searchMore(d); });
+      }
+      function checkPrices(rows) {
+        rows = rows.filter(function (d) { return d.type === 'stock' && d._cands; });
+        var syms = {}; rows.forEach(function (d) { if (d.ltp > 0) d._cands.slice(0, 6).forEach(function (c) { syms[c.yahoo] = 1; }); });
+        var list = Object.keys(syms), batches = [], prices = {};
+        for (var b = 0; b < list.length; b += 20) batches.push(list.slice(b, b + 20));
+        return pool(batches, 2, function (bt) { return sparkBatch(bt).then(function (m) { Object.keys(m || {}).forEach(function (k) { if (m[k] && m[k].price > 0) prices[k] = m[k].price; }); }).catch(function () { }); }).then(function () {
+          rows.forEach(function (d) {
+            var r = C.pickByPrice(d._cands, prices, d.ltp), pick = r.pick;
+            d.online = r.status; d.onlinePrice = pick ? prices[pick.yahoo] : null;
+            if (pick) { d.symbol = pick.symbol; d.exchange = /\.BO$/.test(pick.yahoo) ? 'BSE' : 'NSE'; d.onlineName = pick.name; if (!d.name) d.name = pick.name; }
+            else if (d.symbol && !C.isIsin(d.symbol) && r.status !== 'name') d.symbol = '';
+            // a row the statement's own numbers did not confirm, and that is not a listed share, is not imported by default
+            if ((r.status === 'none' || r.status === 'price') && !d.verified) d.include = false;
+          });
+        });
+      }
+      function onlineBadge(d) {
+        if (d.type !== 'stock' || !d.online) return '';
+        if (d.online === 'ok') return '<small class="badge pos" title="' + esc(d.onlineName || '') + '">✓ listed share' + (d.onlinePrice ? ' · live ₹' + esc(C.fmtNum(d.onlinePrice, 2)) : '') + '</small>';
+        if (d.online === 'name') return '<small class="badge" title="' + esc(d.onlineName || '') + '">found online</small>';
+        if (d.online === 'price') return '<small class="badge neg">⚠ price does not match any listed share</small>';
+        return '<small class="badge neg">⚠ not found online' + (d.verified ? ' (maybe delisted / suspended)' : ' — not a share?') + '</small>';
+      }
       function needsLookup(d) { return d.include && ((d.type === 'stock' && (!d.symbol || /\s/.test(d.symbol))) || (d.type === 'mf' && !d.schemeCode)); }
       function updateCount() { var b = $('#p_save', body); if (b) b.textContent = 'Review changes (' + drafts.filter(function (d) { return d.include; }).length + ' rows) ›'; }
       function remap() { drafts = C.tableToDrafts(res.table, res.headerIdx, res.mapping).map(function (d) { d.include = true; return d; }); draw(); }
@@ -3243,18 +3273,26 @@
               if (pick) { d.schemeCode = String(pick.schemeCode); d.name = pick.schemeName; }
             });
           }
-          var q2 = d.isin || d.name || d.symbol;
-          return yahoo('/v1/finance/search?q=' + encodeURIComponent(q2) + '&quotesCount=6&newsCount=0').then(function (t) {
-            var r = C.parseYahooSearch(t).filter(function (x) { return /\.(NS|BO)$/.test(x.yahoo); });
-            if (!r.length && d.isin && d.name) return yahoo('/v1/finance/search?q=' + encodeURIComponent(d.name.split(' ').slice(0, 3).join(' ')) + '&quotesCount=6&newsCount=0').then(function (t2) { return C.parseYahooSearch(t2).filter(function (x) { return /\.(NS|BO)$/.test(x.yahoo); }); });
-            return r;
-          }).then(function (r) {
-            var pick = r.filter(function (x) { return /\.NS$/.test(x.yahoo); })[0] || r[0];
-            if (pick) { d.symbol = pick.symbol; d.exchange = /\.BO$/.test(pick.yahoo) ? 'BSE' : 'NSE'; if (!d.name) d.name = pick.name; }
-          });
+          // 2.14.3: online check, step 1 (per row): search by ISIN, then by name (full, first 3, first 2 words); stop at
+          // the first search that finds listed NSE / BSE shares. Prices are fetched in one batch afterwards (step 2).
+          var nm0 = String(d.name || '').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim(), qs = [];
+          if (d.isin) qs.push(d.isin);
+          if (nm0) { qs.push(nm0); var w = nm0.split(' '); if (w.length > 3) qs.push(w.slice(0, 3).join(' ')); if (w.length > 2) qs.push(w.slice(0, 2).join(' ')); }
+          // a name with '&' (LARSEN & TOUBR) is also searched without it, in case a relay splits the query at '&'
+          if (/&/.test(nm0)) qs.splice(d.isin ? 2 : 1, 0, nm0.replace(/\s*&\s*/g, ' '));
+          if (!qs.length && d.symbol) qs.push(d.symbol);
+          d._qs = qs; d._k = 0; d._cands = [];
+          return searchMore(d);
+        }).then(function () { return checkPrices(todo); }).then(function () {
+          // step 3: rows whose price matched nothing get one more search with the shorter names, then a second price check
+          var again = todo.filter(function (d) { return d.type === 'stock' && (d.online === 'price' || d.online === 'none') && d._k < (d._qs || []).length; });
+          if (!again.length) return;
+          return pool(again, 3, searchMore).then(function () { return checkPrices(again); });
         }).then(function () {
+        
           var miss = todo.filter(function (d) { return d.type === 'mf' ? !d.schemeCode && !d.msId : (!d.symbol || C.isIsin(d.symbol)); }).length;
-          toast(miss ? (todo.length - miss) + ' found, ' + miss + ' need manual entry' : 'All symbols found');
+          var bad = todo.filter(function (d) { return d.type === 'stock' && (d.online === 'none' || d.online === 'price'); }).length;
+          toast(miss ? (todo.length - miss) + ' found, ' + miss + ' need manual entry' + (bad ? ' (' + bad + ' not found online, check)' : '') : 'All symbols found and checked online');
           draw();
         });
       }
@@ -3276,6 +3314,9 @@
           if (d.include && d.type === 'stock' && !C.cleanSymbol(d.symbol || '') && (d.name || d.isin)) {
             d.symbol = d.isin || String(d.name).toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 20);
             d.symGuess = 1;
+            // 2.14.3: two different shares with the same short name (TATA MOTORS at 429 and at 270) stay two rows
+            var base = d.symbol, k = 2;
+            while (drafts.some(function (o) { return o !== d && o.include && o.symGuess && o.symbol === d.symbol && o.ltp !== d.ltp; })) d.symbol = base.slice(0, 18) + '-' + (k++);
           }
         });
         drafts.forEach(function (d) {

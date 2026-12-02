@@ -28,7 +28,7 @@
  * 2.13.16: reuses portfolio summaries during each render and avoids redundant post-refresh renders.
  * 2.13.17: auto-accrues scheduled MF SIP installments, shows renewal FD rates in the renewal chain, and adds a navigation menu-colour toggle.
  * Bump VERSION whenever any shell file changes so clients pick up the new build. */
-var VERSION = 'mv-web-v2.14.2';
+var VERSION = 'mv-web-v2.14.3';
 var SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/themes2.css', 'js/market.js',

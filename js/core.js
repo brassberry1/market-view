@@ -857,6 +857,78 @@
     return out;
   }
 
+  // 2.14.3: broker "Client Holding Report" (Mehta Equities and similar back-office reports):
+  //   Scrip Name | Buy Qty | Avg Price | Buy Value | CMP | Current Value | Profit & Loss | Net Change%
+  // Only rows inside the table (after the header, before "Total") whose numbers check out (qty x CMP = current value)
+  // become holdings. The letterhead (address, Board / Fax phone numbers), client name / code lines and totals never do.
+  function looksLikeClientHoldingReport(text) {
+    return /scrip\s*name/i.test(text) && /\b(buy|net|hold(ing)?|total)?\s*qty\b|\bquantity\b/i.test(text) && /\bcmp\b|current\s*value|market\s*value|closing\s*price/i.test(text);
+  }
+  function parseClientHoldingReport(text) {
+    var lines = String(text || '').split(/\r?\n/), out = [], on = false, seen = {};
+    var NUMT = /^-?\d[\d,]*(\.\d+)?$/;
+    function ok(q, r, v) { return q > 0 && r >= 0 && v >= 0 && Math.abs(q * r - v) <= Math.max(1, 0.01 * v); }
+    lines.forEach(function (raw) {
+      var line = raw.replace(/\u00a0/g, ' ').replace(/[|\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!line) return;
+      if (/scrip\s*name/i.test(line) && /qty|quantity/i.test(line) && /\bcmp\b|current\s*value|market\s*value|closing/i.test(line)) { on = true; return; }
+      if (!on) return;
+      if (/^(grand\s*)?total\b/i.test(line)) { on = false; return; }
+      if (/client\s*(name|code)|branch\s*code|^page\b|run\s*date/i.test(line)) return;
+      var toks = line.split(' '), end = toks.length, start = end;
+      while (start > 0 && NUMT.test(toks[start - 1])) start--;
+      if (end - start < 4) return;
+      var hit = null;
+      // a name that ends in a number ("NETWORK 18") can lend its last token to the numeric run: try a few starts
+      for (var s0 = start; s0 <= Math.min(start + 2, end - 3) && !hit; s0++) {
+        var n = toks.slice(s0).map(num), q = n[0];
+        if (!(q > 0) || toks.slice(0, s0).join(' ').search(/[A-Za-z]/) < 0) continue;
+        var cmpI = -1, avgI = -1, i;
+        // CMP / current value: the last pair with qty x CMP = value (both > 0); avg / buy value: an earlier matching pair (may be 0 / 0)
+        for (i = 1; i < n.length - 1; i++) if (n[i] > 0 && n[i + 1] > 0 && ok(q, n[i], n[i + 1])) cmpI = i;
+        if (cmpI < 0) continue;
+        for (i = 1; i < cmpI - 1; i++) if (ok(q, n[i], n[i + 1])) { avgI = i; break; }
+        hit = { s0: s0, q: q, avg: avgI >= 0 ? n[avgI] : 0, inv: avgI >= 0 ? n[avgI + 1] : 0, cmp: n[cmpI], val: n[cmpI + 1] };
+      }
+      if (!hit) return;
+      var label = toks.slice(0, hit.s0).join(' ').replace(/\s+-?\s*EQ\b.*$/i, '').trim();
+      var isin = (label.match(ISIN_RE) || [])[1] || '';
+      if (isin) label = label.replace(isin, ' ').replace(/\s+/g, ' ').trim();
+      var name = cleanSecName(label) || label;
+      var key = (isin || label).toUpperCase(); if (seen[key]) return; seen[key] = 1;
+      var avg = hit.avg > 0 ? hit.avg : 0, inv = hit.inv > 0.5 ? hit.inv : (avg ? avg * hit.q : 0);
+      if (avg && inv && Math.abs(avg * hit.q - inv) > Math.max(1, 0.01 * inv)) avg = +(inv / hit.q).toFixed(4);
+      var d = { symbol: '', name: name, isin: isin, qty: hit.q, avgPrice: avg, invested: avg ? inv : 0, ltp: hit.cmp > 0 ? hit.cmp : null,
+        value: hit.val, exchange: 'NSE', date: '', position: 'long', memberName: '', verified: true };
+      d.type = guessType(d);
+      out.push(d);
+    });
+    return out;
+  }
+
+  // 2.14.3: online check of an imported row. cands = [{symbol, yahoo, name}], prices = {yahoo: live price}.
+  // With a statement price (ltp), the candidate whose live price is closest and within 25% wins (INDIAN RAILWAY at 82
+  // is IRFC, not IRCTC at 447). Returns {pick, status}: 'ok' (price matches), 'name' (found, no price to compare),
+  // 'price' (found by name but no candidate's price is near the statement's), 'none' (not listed online).
+  function pickByPrice(cands, prices, ltp) {
+    cands = (cands || []).filter(function (c) { return c && c.yahoo; });
+    if (!cands.length) return { pick: null, status: 'none' };
+    if (!(ltp > 0)) { var first = cands.filter(function (c) { return /\.NS$/.test(c.yahoo); })[0] || cands[0]; return { pick: first, status: 'name' }; }
+    var best = null, bestGap = Infinity;
+    cands.forEach(function (c, i) {
+      var p = (prices || {})[c.yahoo]; if (!(p > 0)) return;
+      var gap = Math.abs(p - ltp) / ltp + (/\.NS$/.test(c.yahoo) ? 0 : 0.001) + i * 0.0001;
+      if (gap < bestGap) { bestGap = gap; best = c; }
+    });
+    // the same company's NSE line wins over its BSE line when their prices are close
+    if (best && /\.BO$/.test(best.yahoo)) {
+      var ns = cands.filter(function (c) { return c.symbol === best.symbol && /\.NS$/.test(c.yahoo) && prices[c.yahoo] > 0; })[0];
+      if (ns && Math.abs(prices[ns.yahoo] - ltp) / ltp <= bestGap + 0.03) { best = ns; bestGap = Math.abs(prices[ns.yahoo] - ltp) / ltp; }
+    }
+    if (best && bestGap <= 0.25) return { pick: best, status: 'ok', gap: bestGap };
+    return { pick: null, status: 'price' };
+  }
+
   // 2.14.1: DP / depository "Holding Statement" PDFs (CDSL / NSDL, any DP or broker). Only rows anchored by a valid
   // ISIN (2 letters + 9 alphanumerics + Luhn check digit) followed by Quantity, Rate and Value (qty x rate = value)
   // become holdings. Address, contact, header (Type / Category / Branch...), Total / Grand Total, notes and page
@@ -921,7 +993,7 @@
         if (d.ltp > 0 && Math.abs(d.ltp * d.qty - d.value) > Math.max(1, 0.01 * d.value) && d.qty > 0) d.ltp = +(d.value / d.qty).toFixed(4);
       } else {
         d = { symbol: isin, name: name ? (cleanSecName(name) || name) : '', isin: isin, qty: qty, avgPrice: 0, invested: 0,
-          ltp: rate > 0 ? rate : null, value: value, exchange: 'NSE', date: '', position: 'long', memberName: '', pledged: 0 };
+          ltp: rate > 0 ? rate : null, value: value, exchange: 'NSE', date: '', position: 'long', memberName: '', pledged: 0, verified: true };
         if (section === 'pledged') d.pledged = qty; else if (section !== 'free') d[section] = qty;
         // ETFs / BeES (INF ISIN) are exchange-listed shares; other INF holdings are fund units
         d.type = guessType(d);
@@ -937,9 +1009,12 @@
     return out;
   }
 
+  var LETTERHEAD = /\+91|\b(board|fax|tel|telephone|phone|mobile|mob|e-?mail|website|web\s*site|cin|gstin|address|pin\s*code|pincode)\b\s*(no\.?)?\s*[:.\-]|\bwww\.|\b[\w.]+@[\w-]+\.[a-z]{2,}\b|\b(road|marg|nagar|floor|tower|building|lane|chowk|naka|society|apartment|near|opp)\b.*\b(mumbai|delhi|kolkata|chennai|ahmedabad|surat|bengaluru|bangalore|pune|hyderabad|jaipur|pin)\b/i;
   function parsePlainText(text) {
     var hr = parseHoldingReport(text);
     if (hr.length) return hr;
+    // 2.14.3: broker client holding reports (Scrip Name | Buy Qty | Avg Price | ... | CMP | Current Value)
+    if (looksLikeClientHoldingReport(text)) { var cr = parseClientHoldingReport(text), mc0 = MFC(); if (cr.length) { if (mc0) mc0.fixDrafts(cr, MF_MAP); return cr; } }
     // 2.14.1: DP holding statements: only valid-ISIN security rows (never address / header / total / footer lines)
     if (looksLikeHoldingStatement(text)) {
       var ds = parseDematStatement(text), mcd = MFC();
@@ -960,6 +1035,8 @@
       var fm = line.match(/\bfolio\s*(?:no\.?|number|#)?\s*[:\-]?\s*([0-9][0-9A-Z]*(?:\s*\/\s*[0-9A-Z]+)?)/i);
       if (fm) { curFolio = fm[1].replace(/\s+/g, ''); line = line.replace(fm[0], ' ').replace(/\b(PAN|KYC)\b.*$/i, '').trim(); if (!/[A-Za-z]{3}/.test(line) || !/\d/.test(line)) return; }
       if (/^(total|grand total|statement|page \d|summary)/i.test(line)) return;
+      // 2.14.3: letterhead / address / contact lines are never holdings (the broker's office address, "Board: +91 ..." phone numbers)
+      if (LETTERHEAD.test(line)) return;
       var short = /\b(short|sell|sold short)\b/i.test(line);
       var exch = /\bBSE\b/.test(line) ? 'BSE' : 'NSE';
       var isin = (line.match(ISIN_RE) || [])[1] || '';
@@ -1814,7 +1891,7 @@
     tableToDrafts: tableToDrafts, tableAuto: tableAuto, parsePlainText: parsePlainText, pdfItemsToLines: pdfItemsToLines,
     cleanSymbol: cleanSymbol, guessType: guessType, FIELD_ALIASES: FIELD_ALIASES,
     uid: uid, viewClass: viewClass, emptyState: emptyState, validateBackup: validateBackup, migrate: migrate, STATE_VERSION: STATE_VERSION, suggestOrganise: suggestOrganise, orgBase: orgBase, brokerCanon: brokerCanon, sameSource: sameSource,
-    detectSource: detectSource, brokerLabels: brokerLabels, setCustomBrokers: setCustomBrokers, brokerKind: brokerKind, sheetMeta: sheetMeta, textMeta: textMeta, parseHoldingReport: parseHoldingReport, parseDematStatement: parseDematStatement, looksLikeHoldingStatement: looksLikeHoldingStatement, isinCheck: isinCheck, cleanSecName: cleanSecName, personNameGuess: personNameGuess, folderKindGuess: folderKindGuess, folderBrokerGuess: folderBrokerGuess,
+    detectSource: detectSource, brokerLabels: brokerLabels, setCustomBrokers: setCustomBrokers, brokerKind: brokerKind, sheetMeta: sheetMeta, textMeta: textMeta, parseHoldingReport: parseHoldingReport, parseClientHoldingReport: parseClientHoldingReport, pickByPrice: pickByPrice, looksLikeClientHoldingReport: looksLikeClientHoldingReport, parseDematStatement: parseDematStatement, looksLikeHoldingStatement: looksLikeHoldingStatement, isinCheck: isinCheck, cleanSecName: cleanSecName, personNameGuess: personNameGuess, folderKindGuess: folderKindGuess, folderBrokerGuess: folderBrokerGuess,
     ENTITIES: ENTITIES, entityGuess: entityGuess, personKey: personKey, holdingKey: holdingKey, mergeDrafts: mergeDrafts, snapshotDiff: snapshotDiff,
     parseNseQuote: parseNseQuote, parseBseHeader: parseBseHeader, parseBseSearch: parseBseSearch, parseIstStamp: parseIstStamp,
     isIsin: isIsin, isCodeLike: isCodeLike, knownName: knownName, stockName: stockName, stockLabel: stockLabel, needsName: needsName, setNameMap: setNameMap, KNOWN_NAMES: KNOWN_NAMES,
