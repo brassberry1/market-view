@@ -6,7 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   var STATE_KEY = 'fp_state_v1', CACHE_KEY = 'fp_cache_v1';
-  var APP_VERSION = '2.14.4';
+  var APP_VERSION = '2.14.5';
   var APP_NAME = 'Dugar MarketView', APP_FAMILY = 'Dugar Family';
   var Bridge = window.AndroidBridge || null;
   // Web build: no native bridge, so HTTP goes through js/net.js (CORS relays, queue, cache)
@@ -182,10 +182,18 @@
       });
     });
   }
+  // 2.14.5: '/latest' has only one NAV, so funds never had a previous NAV (no day change). Ask for the last 14 days
+  // (startDate / endDate, IST dates) to get the previous NAV too; fall back to '/latest', keeping a cached NAV of the
+  // NAV day just before (<= 7 days older) as the previous NAV.
   function fetchNav(code) {
-    return httpGet('https://api.mfapi.in/mf/' + encodeURIComponent(code) + '/latest').then(function (t) {
-      var n = C.parseMfLatest(t); n.ts = Date.now(); CACHE.navs[code] = n; return n;
-    });
+    var u = 'https://api.mfapi.in/mf/' + encodeURIComponent(code), now = Date.now();
+    return httpGet(u + '?startDate=' + istDayKey(now - 14 * 86400000) + '&endDate=' + istDayKey(now)).then(function (t) { return C.parseMfLatest(t); })
+      .catch(function () {
+        return httpGet(u + '/latest').then(function (t) {
+          var n = C.parseMfLatest(t); n.prevNav = amfiPrevNav(CACHE.navs[code], n); return n;
+        });
+      })
+      .then(function (n) { n.ts = Date.now(); CACHE.navs[code] = n; return n; });
   }
   var sipUpdatePromise = null;
   var sipLastCheckAt = 0;
@@ -219,14 +227,15 @@
     }, function (error) { sipUpdatePromise = null; throw error; });
     return sipUpdatePromise;
   }
-  // 2.8.0: AMFI has no previous NAV; use the cached one only when it is the NAV of the trading day just before (within 5 days)
+  // 2.8.0: AMFI has no previous NAV; use the cached one only when it is the NAV of the trading day just before
+  // (2.14.5: within 7 days, e.g. a long weekend + holiday)
   function amfiPrevNav(old, cur) {
     if (!old || !(old.nav > 0)) return NaN;
     var ko = C.navDayKey(old.date), kn = C.navDayKey(cur.date);
     if (!ko || !kn) return NaN;
     if (ko === kn) return old.prevNav > 0 ? old.prevNav : NaN;
     var gap = (Date.parse(kn) - Date.parse(ko)) / 86400000;
-    return gap > 0 && gap <= 5 ? old.nav : NaN;
+    return gap > 0 && gap <= 7 ? old.nav : NaN;
   }
   function fetchAmfi(codes) {
     return httpGet('https://www.amfiindia.com/spages/NAVAll.txt').then(function (t) {
@@ -990,6 +999,8 @@
     });
   }
 
+  // 2.14.5: while NSE is closed (evenings, weekends, before 9:15) the day change is the last session's, not today's
+  function dayWord(lower) { var w = C.isMarketOpen() ? 'Today' : 'Last session'; return lower ? w.toLowerCase() : w; }
   // ---------------- dashboard ----------------
   function renderDashboard(el) {
     var t = summarizeForRender(scopeOpts());
@@ -1001,7 +1012,7 @@
     else {
       h += '<div class="grid3"><div><small>Invested</small><b>' + C.fmtShort(t.invested) + '</b></div>';
       h += '<div><small>Total P&amp;L</small><b>' + sgn(t.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(t.pnlPct) + '</small></div>';
-      h += '<div><small>Today</small><b>' + sgn(t.dayChange, C.fmtShort) + '</b><small>' + C.fmtPct(t.dayChangePct) + '</small>' + (t.dayFlagged ? '<small class="day-flag" title="' + esc('Left out of today: ' + t.dayFlags.slice(0, 8).join(', ') + ' (day move over 25% of value: price data looks wrong)') + '">⚠ ' + t.dayFlagged + ' left out</small>' : '') + '</div></div>';
+      h += '<div><small>' + dayWord() + '</small><b>' + sgn(t.dayChange, C.fmtShort) + '</b><small>' + C.fmtPct(t.dayChangePct) + '</small>' + (t.dayFlagged ? '<small class="day-flag" title="' + esc('Left out of the day change: ' + t.dayFlags.slice(0, 8).join(', ') + ' (move over ±' + C.DAY_PCT_MAX + '% for a stock or ±' + C.MF_DAY_PCT_MAX + '% for a fund: price data looks wrong)') + '">⚠ ' + t.dayFlagged + ' left out</small>' : '') + '</div></div>';
     }
     (function () { var sp = classSplit(t), parts = [['stock', 'Stocks'], ['mf', 'MF'], ['fd', 'FD'], ['other', 'Other']].filter(function (k) { return Math.abs(sp[k[0]]) >= 1; }); if (parts.length > 1) h += '<div class="nw-split">' + parts.map(function (k) { return '<div><small>' + k[1] + '</small><b>' + C.fmtShort(sp[k[0]]) + '</b></div>'; }).join('') + '</div>'; })();
     if (S.holdings.length) h += '<div class="ret-lbl">Returns · ' + esc(isScoped() ? scopeName() : 'whole family') + '</div>' + heroReturnsHtml(t.rows);
@@ -1026,7 +1037,7 @@
     h += '<div class="kpis span2">';
     h += '<div class="kpi k1 tap" data-kpi="holdings" role="button" tabindex="0"><small>Holdings</small><b>' + t.rows.length + '</b><span>' + (memberFilter ? 'in this folder' : (personFilter ? personFolders(personFilter).length + ' folders' : S.members.length + ' folders')) + '</span></div>';
     h += '<div class="kpi k2 tap" data-kpi="profit" role="button" tabindex="0"><small>In profit</small><b>' + inProfit + ' / ' + t.rows.length + '</b><span>' + (t.rows.length ? Math.round(inProfit / t.rows.length * 100) : 0) + '% of holdings</span></div>';
-    h += '<div class="kpi k3 tap" data-kpi="breadth" role="button" tabindex="0"><small>Advances / declines</small><b><span class="up">' + up + '</span> / <span class="dn">' + dn + '</span></b><span>stocks today</span></div>';
+    h += '<div class="kpi k3 tap" data-kpi="breadth" role="button" tabindex="0"><small>Advances / declines</small><b><span class="up">' + up + '</span> / <span class="dn">' + dn + '</span></b><span>stocks · ' + dayWord(true) + '</span></div>';
     var dv = divIncome();
     h += '<div class="kpi k4 tap" data-kpi="dividends" role="button" tabindex="0"><small>Dividends (12 m)</small><b>' + (dv ? C.fmtShort(isScoped() ? scopeIds().reduce(function (a, id) { return a + (dv.byMember[id] || 0); }, 0) : dv.total) : '—') + '</b><span>' + (dv ? 'estimated, NSE ex-dates' : 'open Reports to load') + '</span></div>';
     h += '</div>';
@@ -1063,7 +1074,7 @@
       S.members.filter(function (m) { return inScope(m.id); }).map(function (m) { return { m: m, t: summarizeForRender({ memberId: m.id }) }; }).sort(function (a, b) { return b.t.value - a.t.value; }).forEach(function (x) {
         var m = x.m, mt = x.t;
         h += '<div class="list-item' + tintCls(mt.pnlPct) + '" data-report="' + esc(m.id) + '"' + retTint(mt.pnlPct) + '><div class="avatar" style="background:' + esc(m.color || '#999') + '">' + esc(initials(m.name)) + '</div>';
-        h += '<div class="grow"><div class="li-title">' + esc(m.name) + '</div><div class="li-sub">' + (personFilter ? '' : esc((person(m.personId) || {}).name || '') + ' · ') + mt.rows.length + ' holdings · <span class="' + cls(mt.dayChange) + '">' + sgn(mt.dayChange, C.fmtShort) + ' today</span>' + (mt.unpriced ? ' · <span class="warn-t">' + mt.unpriced + ' at cost</span>' : '') + '</div>';
+        h += '<div class="grow"><div class="li-title">' + esc(m.name) + '</div><div class="li-sub">' + (personFilter ? '' : esc((person(m.personId) || {}).name || '') + ' · ') + mt.rows.length + ' holdings · <span class="' + cls(mt.dayChange) + '">' + sgn(mt.dayChange, C.fmtShort) + ' ' + dayWord(true) + '</span>' + (mt.unpriced ? ' · <span class="warn-t">' + mt.unpriced + ' at cost</span>' : '') + '</div>';
         h += '<div class="mini-bar"><i style="width:' + (mt.value / (t.value || 1) * 100).toFixed(1) + '%;background:' + esc(m.color || '#999') + '"></i></div></div>';
         h += '<div class="li-right"><b>' + C.fmtShort(mt.value) + '</b><span class="' + cls(mt.pnl) + '">' + sgn(mt.pnl, C.fmtShort) + ' (' + C.fmtPct(mt.pnlPct) + ')</span></div></div>';
       });
@@ -1072,7 +1083,7 @@
     // movers
     if (stocks.length) {
       var movers = agg.filter(function (a) { return a.hasPrice && a.priceSource !== 'cost' && isFinite(a.dayPct); }).sort(function (a, b) { return b.dayPct - a.dayPct; });
-      h += '<div class="card"><h3>Today\'s movers</h3><div class="movers">';
+      h += '<div class="card"><h3>' + dayWord() + '\'s movers</h3><div class="movers">';
       movers.slice(0, 5).concat(movers.slice(-5).reverse()).forEach(function (a, i) {
         if (i === 5) h += '<div class="mv-sep"></div>';
         h += '<div class="mv" data-sym="' + esc(a.ys) + '" style="' + heatBg(a.dayPct, 6) + '"><b>' + esc(a.label || a.symbol) + '</b><span>' + C.fmtINR(a.price) + '</span><span class="' + cls(a.dayPct) + '">' + C.fmtPct(a.dayPct) + '</span></div>';
@@ -1092,8 +1103,8 @@
     var maturedFds = t.rows.filter(function (r) { return r.type === 'fd' && r.m.fd && r.m.fd.matured; });
     if (fds.length || maturedFds.length) {
       h += '<div class="card"><h3>Fixed deposits</h3>';
-      maturedFds.forEach(function (r) { h += '<div class="list-item fd-dask" data-id="' + r.id + '"><div class="grow"><div class="li-title">' + esc(r.name) + ' <span class="badge warn fd-unred">Matured – not redeemed</span></div><div class="li-sub">' + esc(r.member) + ' · ' + C.fmtDate(r.m.fd.maturityDate) + (r.h.maturityInstr === 'renew' ? ' · set to auto-renew' : '') + '</div>' +
-        '<div class="row wrap gap mt"><span class="small"><b>Auto-renewed or Withdrawn?</b></span><button type="button" class="btn sm" data-fdact="autorenewed" data-fid="' + esc(r.id) + '">↻ Auto-renewed</button><button type="button" class="btn sm ghost" data-fdact="withdrawn" data-fid="' + esc(r.id) + '">Withdrawn</button></div></div><div class="li-right"><b>' + C.fmtINR(r.m.fd.maturity, 0) + '</b></div></div>'; });
+      maturedFds.forEach(function (r) { h += '<div class="list-item fd-dask" data-id="' + r.id + '"><div class="grow"><div class="li-title">' + esc(r.name) + ' <span class="badge warn fd-unred">MATURED</span> <small class="muted">not redeemed</small></div><div class="li-sub">' + esc(r.member) + ' · ' + C.fmtDate(r.m.fd.maturityDate) + (r.h.maturityInstr === 'renew' ? ' · set to auto-renew' : '') + '</div>' +
+        '<div class="row wrap gap mt"><span class="small"><b>Renewed or redeemed?</b></span><button type="button" class="btn sm" data-fdact="autorenewed" data-fid="' + esc(r.id) + '">↻ Renewed</button><button type="button" class="btn sm ghost" data-fdact="withdrawn" data-fid="' + esc(r.id) + '">Mark redeemed</button></div></div><div class="li-right"><b>' + C.fmtINR(r.value, 0) + '</b><span class="muted">in net worth</span></div></div>'; });
       fds.forEach(function (r) { h += '<div class="list-item" data-id="' + r.id + '"><div class="grow"><div class="li-title">' + esc(r.name) + '</div><div class="li-sub">' + esc(r.member) + ' · matures in ' + r.m.fd.daysLeft + ' days</div></div><div class="li-right"><b>' + C.fmtINR(r.m.fd.maturity, 0) + '</b><span class="muted">' + C.fmtDate(r.m.fd.maturityDate) + '</span></div></div>'; });
       h += '</div>';
     }
@@ -1821,7 +1832,7 @@
         var xr = A.portfolioXirr(t.rows), dv = divIncome();
         var x = '<div class="dgrid">';
         x += '<div class="card hero span2" style="background:linear-gradient(135deg,' + esc(m.color || '#3d6bff') + ',var(--accent2))"><div class="lbl">' + esc(m.name) + ' · ' + t.rows.length + ' holdings</div><div class="big">' + C.fmtINR(t.value, 0) + '</div>';
-        x += '<div class="grid3"><div><small>Cost basis</small><b>' + C.fmtShort(t.invested) + '</b></div><div><small>Gain / loss</small><b>' + sgn(t.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(t.pnlPct) + '</small></div><div><small>Today</small><b>' + sgn(t.dayChange, C.fmtShort) + '</b><small>' + C.fmtPct(t.dayChangePct) + '</small></div></div>';
+        x += '<div class="grid3"><div><small>Cost basis</small><b>' + C.fmtShort(t.invested) + '</b></div><div><small>Gain / loss</small><b>' + sgn(t.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(t.pnlPct) + '</small></div><div><small>' + dayWord() + '</small><b>' + sgn(t.dayChange, C.fmtShort) + '</b><small>' + C.fmtPct(t.dayChangePct) + '</small></div></div>';
         x += '<div class="grid3" style="margin-top:8px"><div><small>XIRR</small><b>' + (isFinite(xr.rate) ? C.fmtPct(xr.rate * 100) : 'n/a') + '</b><small>' + (isFinite(xr.rate) ? 'per year' : esc(xr.reason || '')) + '</small></div><div><small>Dividends 12 m</small><b>' + (dv ? C.fmtShort(dv.byMember[mid] || 0) : '—') + '</b><small>estimated</small></div><div><small>Unpriced</small><b>' + (t.unpriced || 0) + '</b><small>' + (t.unpriced ? 'counted at cost' : 'all priced') + '</small></div></div></div>';
         x += '<div class="card"><h3>Allocation by stock</h3><div class="donut-wrap"><canvas id="pDonut"></canvas>' + legend(stockAlloc(R.stocks, 8)) + '</div></div>';
         x += '<div class="card"><h3>Heatmap · today</h3><div class="treemap" id="pTmap"></div></div>';
@@ -2000,7 +2011,7 @@
     h += '<button class="chip' + (holdFilter.pnl === 'gain' ? ' on' : '') + '" data-pnl="gain">Gainers</button>';
     h += '<button class="chip' + (holdFilter.pnl === 'loss' ? ' on' : '') + '" data-pnl="loss">Losers</button></div>';
     if (comb) h += renderCombined(t);
-    else h += '<div class="sum-strip"><div><span class="muted">Value</span><b>' + C.fmtShort(val) + '</b></div><div><span class="muted">Invested</span><b>' + C.fmtShort(inv) + '</b></div><div><span class="muted">P&amp;L</span><b class="' + cls(pnl) + '">' + sgn(pnl, C.fmtShort) + '</b></div><div><span class="muted">Today</span><b class="' + cls(day) + '">' + sgn(day, C.fmtShort) + '</b></div></div>';
+    else h += '<div class="sum-strip"><div><span class="muted">Value</span><b>' + C.fmtShort(val) + '</b></div><div><span class="muted">Invested</span><b>' + C.fmtShort(inv) + '</b></div><div><span class="muted">P&amp;L</span><b class="' + cls(pnl) + '">' + sgn(pnl, C.fmtShort) + '</b></div><div><span class="muted">' + dayWord() + '</span><b class="' + cls(day) + '">' + sgn(day, C.fmtShort) + '</b></div></div>';
     if (comb) { }
     else if (!rows.length) h += '<div class="card empty"><div class="em">📭</div>' + (S.holdings.length ? 'No holdings match these filters.' : 'No holdings yet. Tap + to add one, or use Import.') + '</div>';
     else {
@@ -2012,7 +2023,7 @@
           { k: 'qty', label: 'Qty', num: 1, v: function (r) { return +(r.h.qty || r.h.units) || 0; }, td: function (r) { return '<td class="num">' + C.fmtNum(r.h.qty || r.h.units, 3) + '</td>'; } },
           { k: 'avg', label: 'Avg cost', num: 1, v: function (r) { return +r.h.avgPrice || NaN; }, td: function (r) { return '<td class="num">' + (r.h.avgPrice ? C.fmtNum(r.h.avgPrice) : '—') + '</td>'; } },
           { k: 'ltp', label: 'LTP', num: 1, v: function (r) { return r.m.price; }, td: function (r) { return '<td class="num">' + (r.m.hasPrice ? C.fmtNum(r.m.price) : '—') + (r.type === 'stock' ? '<small>' + srcTag(CACHE.quotes[C.yahooSymbol(r.h.symbol, r.h.exchange)]) + '</small>' : '') + '</td>'; } },
-          { k: 'dayPct', label: 'Today', num: 1, v: function (r) { return r.m.hasPrice ? r.dayChangePct : NaN; }, td: function (r) { return fmtPctCell(r.m.hasPrice ? r.dayChangePct : NaN, 5); } },
+          { k: 'dayPct', label: 'Today', num: 1, v: function (r) { return r.m.hasPrice && r.m.dayKnown !== false ? r.dayChangePct : NaN; }, td: function (r) { return fmtPctCell(r.m.hasPrice && r.m.dayKnown !== false ? r.dayChangePct : NaN, 5); } },
           { k: 'day', label: 'Day P&amp;L', num: 1, v: function (r) { return r.dayChange; }, td: function (r) { return '<td class="num ' + cls(r.dayChange) + '">' + moneyS(r.dayChange) + '</td>'; } },
           { k: 'invested', label: 'Invested', num: 1, v: function (r) { return r.invested; }, td: function (r) { return '<td class="num">' + money(r.type === 'stock' ? r.m.exposure : r.invested) + '</td>'; } },
           { k: 'value', label: 'Value', num: 1, v: function (r) { return r.value; }, td: function (r) { return '<td class="num"><b>' + money(r.type === 'stock' && r.h.position === 'short' ? r.m.marketValue : r.value) + '</b></td>'; } },
@@ -2295,7 +2306,7 @@
       g.ys = g.type === 'stock' ? C.yahooSymbol(rep.h.symbol, rep.h.exchange) : '';
       g.quote = g.type === 'stock' ? CACHE.quotes[g.ys] : CACHE.navs[rep.h.schemeCode];
       g.price = rep.m.price; g.hasPrice = rep.m.hasPrice; g.priceSource = rep.m.priceSource;
-      g.dayPct = rep.m.hasPrice ? (g.type === 'stock' && rep.h.position === 'short' ? -rep.dayChangePct : rep.dayChangePct) : NaN;
+      g.dayPct = rep.m.hasPrice && rep.m.dayKnown !== false ? (g.type === 'stock' && rep.h.position === 'short' ? -rep.dayChangePct : rep.dayChangePct) : NaN;
       g.avg = g.longQty ? g.longCost / g.longQty : NaN;
       g.shortAvg = g.shortQty ? g.shortCost / g.shortQty : NaN;
       g.pnlPct = g.exposure ? g.pnl / g.exposure * 100 : 0;
@@ -2338,7 +2349,7 @@
     var inv = 0, val = 0, pnl = 0, day = 0;
     groups.forEach(function (g) { inv += g.invested; val += g.value; pnl += g.pnl; day += g.day; });
     var nS = groups.filter(function (g) { return g.type === 'stock'; }).length, nM = groups.length - nS, multi = groups.filter(function (g) { return g.folders.length > 1; }).length;
-    var h = '<div class="sum-strip"><div><span class="muted">Value</span><b>' + C.fmtShort(val) + '</b></div><div><span class="muted">Invested</span><b>' + C.fmtShort(inv) + '</b></div><div><span class="muted">P&amp;L</span><b class="' + cls(pnl) + '">' + sgn(pnl, C.fmtShort) + '</b></div><div><span class="muted">Today</span><b class="' + cls(day) + '">' + sgn(day, C.fmtShort) + '</b></div></div>';
+    var h = '<div class="sum-strip"><div><span class="muted">Value</span><b>' + C.fmtShort(val) + '</b></div><div><span class="muted">Invested</span><b>' + C.fmtShort(inv) + '</b></div><div><span class="muted">P&amp;L</span><b class="' + cls(pnl) + '">' + sgn(pnl, C.fmtShort) + '</b></div><div><span class="muted">' + dayWord() + '</span><b class="' + cls(day) + '">' + sgn(day, C.fmtShort) + '</b></div></div>';
     h += '<p class="hint comb-note">' + nS + ' stock' + (nS === 1 ? '' : 's') + (nM ? ' · ' + nM + ' fund' + (nM === 1 ? '' : 's') : '') + ' combined across ' + esc(scopeName() === 'Whole family' ? 'the whole family' : scopeName()) + (multi ? ' · ' + multi + ' held in more than one folder' : '') + '. Tap one to see who holds how much.' + (holdFilter.cls !== 'all' && holdFilter.cls !== 'stock' && holdFilter.cls !== 'mf' ? '' : '') + '</p>';
     if (!groups.length) return h + '<div class="card empty"><div class="em">📭</div>' + (holdFilter.cls === 'fd' || holdFilter.cls === 'others' ? 'The combined view covers stocks and mutual funds. Switch to List for FDs and other assets.' : 'No stocks or funds match these filters.') + '</div>';
     if (isWide()) {
@@ -2436,7 +2447,7 @@
     x += '<div><small>Total value</small><b>' + C.fmtINR(g.value, 0) + '</b></div>';
     x += '<div><small>' + (g.shortQty && !g.longQty ? 'Exposure at entry' : 'Invested') + '</small><b>' + C.fmtINR(g.exposure, 0) + '</b></div>';
     x += '<div><small>Unrealised P&amp;L</small><b class="' + cls(g.pnl) + '">' + sgn(g.pnl, function (v) { return C.fmtINR(v, 0); }) + ' (' + C.fmtPct(g.pnlPct) + ')</b></div>';
-    x += '<div><small>Today\'s P&amp;L</small><b class="' + cls(g.day) + '">' + sgn(g.day, function (v) { return C.fmtINR(v, 0); }) + '</b></div>';
+    x += '<div><small>' + dayWord() + ' P&amp;L</small><b class="' + cls(g.day) + '">' + sgn(g.day, function (v) { return C.fmtINR(v, 0); }) + '</b></div>';
     x += '<div><small>Avg cost (weighted)</small><b>' + (isFinite(g.avg) ? C.fmtINR(g.avg, isMf ? 4 : 2) : '—') + '</b></div>';
     x += '<div><small>' + (g.shortQty ? 'Avg sell price (short)' : 'Holders') + '</small><b>' + (g.shortQty ? C.fmtINR(g.shortAvg) : holdersText(g)) + '</b></div>';
     x += '</div>';
@@ -2524,7 +2535,7 @@
         if (!o.group) x += '<div class="card"><h3>Your position</h3><div class="stats">';
         if (!o.group) x += '<div><small>Quantity</small><b>' + C.fmtNum(h.qty, 4) + '</b></div><div><small>Avg ' + (h.position === 'short' ? 'sell' : 'buy') + ' price</small><b>' + C.fmtINR(h.avgPrice) + '</b></div>';
         if (!o.group) x += '<div><small>' + (h.position === 'short' ? 'Exposure at entry' : 'Invested') + '</small><b>' + C.fmtINR(m.exposure, 0) + '</b></div><div><small>Market value</small><b>' + C.fmtINR(m.marketValue, 0) + '</b></div>';
-        if (!o.group) x += '<div><small>Unrealised P&amp;L</small><b class="' + cls(m.pnl) + '">' + sgn(m.pnl, function (v) { return C.fmtINR(v, 0); }) + ' (' + C.fmtPct(m.pnlPct) + ')</b></div><div><small>Today\'s P&amp;L</small><b class="' + cls(m.dayChange) + '">' + sgn(m.dayChange, function (v) { return C.fmtINR(v, 0); }) + '</b></div>';
+        if (!o.group) x += '<div><small>Unrealised P&amp;L</small><b class="' + cls(m.pnl) + '">' + sgn(m.pnl, function (v) { return C.fmtINR(v, 0); }) + ' (' + C.fmtPct(m.pnlPct) + ')</b></div><div><small>' + dayWord() + ' P&amp;L</small><b class="' + cls(m.dayChange) + '">' + sgn(m.dayChange, function (v) { return C.fmtINR(v, 0); }) + '</b></div>';
         if (!o.group) x += '<div><small>Member</small><b>' + esc(r.member) + '</b></div><div><small>Buy date</small><b>' + (h.buyDate ? C.fmtDate(h.buyDate) : '—') + '</b></div>';
         if (!o.group) x += '</div></div>';
         if (q) {
@@ -2722,7 +2733,7 @@
         if (!isNew) {
           // 2.7.9: a matured FD that was paid out or renewed stops counting in net worth
           var fdMd = C.fdValue(h).maturityDate;
-          x += '<div class="grid2">' + fld('Status', '<select id="f_fdst">' + [['', 'Active (matured FDs stay active until redeemed)'], ['closed', 'Redeemed (paid out)'], ['renewed', 'Renewed']].map(function (o) { return '<option value="' + o[0] + '"' + ((h.fdStatus || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') +
+          x += '<div class="grid2">' + fld('Status', '<select id="f_fdst">' + [['', 'Active (matured FDs stay active until redeemed)'], ['closed', 'Redeemed (paid out)'], ['renewed', 'Renewed']].map(function (o) { return '<option value="' + o[0] + '"' + ((C.fdRedeemed(h) ? 'closed' : (h.fdStatus || '')) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') +
             fld('Redeemed / renewed on', inp('f_cdate', h.closedDate || (fdMd ? isoDay(fdMd) : ''), 'date')) + '</div>';
           x += '<p class="hint" style="margin-top:-6px">A matured FD stays in net worth (at its maturity value) until you mark it Redeemed or Renewed. Redeemed and renewed FDs are kept on the FDs screen under “Redeemed / renewed” but no longer count in net worth or any total.</p>';
         }
@@ -4396,10 +4407,10 @@
     return prev ? t.dayChange / prev * 100 : NaN;
   }
   function personStatsHtml(t) {
-    return '<div class="li-right three-lines"><span class="metric-line"><small>Total amount</small><b>' + C.fmtShort(t.value) + '</b></span><span class="metric-line"><small>Today\'s profit</small><b class="' + cls(t.dayChange) + '">' + sgn(t.dayChange, C.fmtShort) + '</b></span><span class="metric-line"><small>Total profit</small><b class="' + cls(t.pnl) + '">' + sgn(t.pnl, C.fmtShort) + '</b></span></div>';
+    return '<div class="li-right three-lines"><span class="metric-line"><small>Total amount</small><b>' + C.fmtShort(t.value) + '</b></span><span class="metric-line"><small>' + dayWord() + ' profit</small><b class="' + cls(t.dayChange) + '">' + sgn(t.dayChange, C.fmtShort) + '</b></span><span class="metric-line"><small>Total profit</small><b class="' + cls(t.pnl) + '">' + sgn(t.pnl, C.fmtShort) + '</b></span></div>';
   }
   function personMetricsBlockHtml(t) {
-    return '<div class="person-metrics"><div><small>Total amount</small><b>' + C.fmtShort(t.value) + '</b></div><div><small>Today\'s profit</small><b class="' + cls(t.dayChange) + '">' + sgn(t.dayChange, C.fmtShort) + '</b><small>' + C.fmtPct(t.dayChangePct) + '</small></div><div><small>Total profit</small><b class="' + cls(t.pnl) + '">' + sgn(t.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(t.pnlPct) + '</small></div></div>';
+    return '<div class="person-metrics"><div><small>Total amount</small><b>' + C.fmtShort(t.value) + '</b></div><div><small>' + dayWord() + ' profit</small><b class="' + cls(t.dayChange) + '">' + sgn(t.dayChange, C.fmtShort) + '</b><small>' + C.fmtPct(t.dayChangePct) + '</small></div><div><small>Total profit</small><b class="' + cls(t.pnl) + '">' + sgn(t.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(t.pnlPct) + '</small></div></div>';
   }
   function personsCardHtml(t) {
     var ps = (S.persons || []).filter(function (p) { return personFolders(p.id).length; });
@@ -4421,7 +4432,7 @@
     var x = '<div class="dgrid">';
     var nSug = organiseSuggestions().length, hasUndo = false; try { hasUndo = !!localStorage.getItem(STATE_KEY + '_pre_org'); } catch (e) { }
     x += '<div class="card span2 org-tools"><h3>Main names &amp; sub-folders</h3><p class="hint" style="margin-top:0">A main name (e.g. Indra Devi Dugar) holds sub-folders (Indra Devi Dugar Kotak, … Mehta, … ICICI, … IFA Planet). Rename anything with ✎, use ⋯ to move an entry under a main name, ↑ ↓ for the order used in the menu. In the menu, long-press a name for the same options.</p><div class="row wrap gap"><button class="btn sm" id="famOrg"' + (nSug ? '' : ' disabled') + '>✨ Organise into main names' + (nSug ? ' (' + nSug + ')' : '') + '</button>' + '<button class="btn sm ghost" id="famCheck">🩺 Check accounts</button><button class="btn sm ghost" id="famManage">👥 Manage profiles</button>' + (hasUndo || snapList().length ? '<button class="btn sm ghost" id="famUndo">↩ Undo last change</button>' : '') + '</div></div>';
-    x += '<div class="card hero span2"><div class="lbl">Family · ' + (S.persons || []).length + ' persons · ' + S.members.length + ' folders</div><div class="big">' + C.fmtINR(all.value, 0) + '</div><div class="grid3"><div><small>Invested</small><b>' + C.fmtShort(all.invested) + '</b></div><div><small>P&amp;L</small><b>' + sgn(all.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(all.pnlPct) + '</small></div><div><small>Today</small><b>' + sgn(all.dayChange, C.fmtShort) + '</b></div></div></div>';
+    x += '<div class="card hero span2"><div class="lbl">Family · ' + (S.persons || []).length + ' persons · ' + S.members.length + ' folders</div><div class="big">' + C.fmtINR(all.value, 0) + '</div><div class="grid3"><div><small>Invested</small><b>' + C.fmtShort(all.invested) + '</b></div><div><small>P&amp;L</small><b>' + sgn(all.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(all.pnlPct) + '</small></div><div><small>' + dayWord() + '</small><b>' + sgn(all.dayChange, C.fmtShort) + '</b></div></div></div>';
     (S.persons || []).forEach(function (p) {
       var fs = personFolders(p.id), pt = personTotals(p.id);
       x += '<div class="card pcard"' + retTint(personHeatPct(pt)) + '><div class="pc-head" data-open-person="' + esc(p.id) + '"><div class="avatar lg" style="background:' + esc(p.color || '#999') + '">' + esc(initials(p.name)) + '</div><div class="grow"><div class="li-title">' + esc(p.name) + entityBadge(p) + (p.suggested ? ' <span class="badge">suggested</span>' : '') + '</div><div class="li-sub">' + esc(p.relation || p.entity || '') + ' · ' + fs.length + ' folder' + (fs.length === 1 ? '' : 's') + '</div></div>' + personStatsHtml(pt) + '</div>';
@@ -5537,15 +5548,17 @@
       after.push(function () { var c = $('#anMix', el); if (c) Charts.donut(c, ci, { size: 130 }); });
     } else if (anSec === 'fd') {
       var fds = t.rows.filter(function (r) { return r.type === 'fd' && r.m.fd; });
-      var live = fds.filter(function (r) { return !r.m.fd.matured; }), P = live.reduce(function (s, r) { return s + (+r.h.principal || 0); }, 0);
+      // 2.14.5: a matured FD not yet marked redeemed / renewed is still held: it counts in every FD total here;
+      // only "maturing in 90 d" and the calendar export look at FDs that have not matured yet
+      var live = fds, upc = fds.filter(function (r) { return !r.m.fd.matured; }), nMat = fds.length - upc.length, P = live.reduce(function (s, r) { return s + (+r.h.principal || 0); }, 0);
       var wr = P ? live.reduce(function (s, r) { return s + (+r.h.principal || 0) * (+r.h.rate || 0); }, 0) / P : 0;
-      x += '<div class="kpis"><div class="kpi k1"><small>Active FDs</small><b>' + live.length + '</b><span>' + esc(scopeName()) + '</span></div><div class="kpi k2"><small>Principal</small><b>' + C.fmtShort(P) + '</b><span>value ' + C.fmtShort(live.reduce(function (s, r) { return s + r.value; }, 0)) + '</span></div><div class="kpi k3"><small>Avg rate</small><b>' + wr.toFixed(2) + '%</b><span>weighted</span></div><div class="kpi k4"><small>Maturing in 90 d</small><b>' + live.filter(function (r) { return r.m.fd.daysLeft <= 90; }).length + '</b><span>' + C.fmtShort(live.filter(function (r) { return r.m.fd.daysLeft <= 90; }).reduce(function (s, r) { return s + (r.h.maturityAmount || r.m.fd.maturity); }, 0)) + '</span></div></div>';
-      var byY = {}; live.forEach(function (r) { var y = r.m.fd.maturityDate.getFullYear(); byY[y] = (byY[y] || 0) + (r.h.maturityAmount || r.m.fd.maturity); });
+      x += '<div class="kpis"><div class="kpi k1"><small>FDs held</small><b>' + live.length + '</b><span>' + (nMat ? nMat + ' matured · not redeemed' : esc(scopeName())) + '</span></div><div class="kpi k2"><small>Principal</small><b>' + C.fmtShort(P) + '</b><span>value ' + C.fmtShort(live.reduce(function (s, r) { return s + r.value; }, 0)) + '</span></div><div class="kpi k3"><small>Avg rate</small><b>' + wr.toFixed(2) + '%</b><span>weighted</span></div><div class="kpi k4"><small>Maturing in 90 d</small><b>' + upc.filter(function (r) { return r.m.fd.daysLeft <= 90; }).length + '</b><span>' + C.fmtShort(upc.filter(function (r) { return r.m.fd.daysLeft <= 90; }).reduce(function (s, r) { return s + (r.h.maturityAmount || r.m.fd.maturity); }, 0)) + '</span></div></div>';
+      var byY = {}; live.forEach(function (r) { if (!r.m.fd.maturityDate) return; var y = r.m.fd.maturityDate.getFullYear(); byY[y] = (byY[y] || 0) + (r.h.maturityAmount || r.m.fd.maturity); });
       x += '<div class="card"><h3>Maturity ladder <span class="muted small">maturity value by year</span></h3>' + barsHtml(Object.keys(byY).sort().map(function (y) { return { label: y, value: byY[y], color: 'var(--accent)' }; })) + '</div>';
       var bank = {}; live.forEach(function (r) { var p = (member(r.memberId) || {}).personId || '', k = (r.h.bank || 'Unknown') + '|' + p; bank[k] = (bank[k] || 0) + r.value; });
       x += '<div class="card"><h3>Bank-wise exposure <span class="muted small">per person</span></h3>' + Object.keys(bank).sort(function (a, b) { return bank[b] - bank[a]; }).map(function (k) { var parts = k.split('|'), pp = person(parts[1]); var over = bank[k] > 500000; return '<div class="list-item"><div class="grow"><div class="li-title">' + esc(parts[0]) + (over ? ' <span class="badge warn">ABOVE ₹5 L</span>' : '') + '</div><div class="li-sub">' + esc(pp ? pp.name : '—') + '</div></div><div class="li-right"><b>' + C.fmtShort(bank[k]) + '</b></div></div>'; }).join('') + '<p class="hint">DICGC deposit insurance covers up to ₹5 lakh per depositor per bank (principal + interest). Amounts above that in one bank are flagged.</p></div>';
-      x += '<div class="card span2"><h3>All FDs by maturity</h3>' + live.sort(function (a, b) { return a.m.fd.maturityDate - b.m.fd.maturityDate; }).map(function (r) { return '<div class="list-item" data-id="' + esc(r.id) + '"><div class="grow"><div class="li-title">' + esc(r.name) + (r.h.fdNo ? ' · ' + esc(r.h.fdNo) : '') + '</div><div class="li-sub">' + esc(r.member) + ' · ' + (+r.h.rate || 0) + '% · ' + r.m.fd.daysLeft + ' days left</div></div><div class="li-right"><b>' + C.fmtINR(r.h.maturityAmount || r.m.fd.maturity, 0) + '</b><span class="muted">' + C.fmtDate(r.m.fd.maturityDate) + '</span></div></div>'; }).join('') + '<div class="row mt"><button class="btn ghost sm" data-act="remset">⏰ Reminder settings</button><button class="btn ghost sm" id="anIcs">📅 Export to calendar</button></div></div>';
-      after.push(function () { var b = $('#anIcs', el); if (b) b.onclick = function () { exportFdIcs(live.map(function (r) { return r.h; })); }; });
+      x += '<div class="card span2"><h3>All FDs by maturity</h3>' + live.sort(function (a, b) { return a.m.fd.maturityDate - b.m.fd.maturityDate; }).map(function (r) { return '<div class="list-item" data-id="' + esc(r.id) + '"><div class="grow"><div class="li-title">' + esc(r.name) + (r.h.fdNo ? ' · ' + esc(r.h.fdNo) : '') + '</div><div class="li-sub">' + esc(r.member) + ' · ' + (+r.h.rate || 0) + '% · ' + (r.m.fd.matured ? '<span class="badge warn fd-unred">MATURED</span> not redeemed' : r.m.fd.daysLeft + ' days left') + '</div></div><div class="li-right"><b>' + C.fmtINR(r.h.maturityAmount || r.m.fd.maturity, 0) + '</b><span class="muted">' + C.fmtDate(r.m.fd.maturityDate) + '</span></div></div>'; }).join('') + '<div class="row mt"><button class="btn ghost sm" data-act="remset">⏰ Reminder settings</button><button class="btn ghost sm" id="anIcs">📅 Export to calendar</button></div></div>';
+      after.push(function () { var b = $('#anIcs', el); if (b) b.onclick = function () { exportFdIcs(upc.map(function (r) { return r.h; })); }; });
     } else if (anSec === 'income') {
       var dv = divIncome(), ids = scopeIds();
       var div12 = dv ? dv.items.filter(function (i) { return !ids || ids.indexOf(i.memberId) >= 0; }).reduce(function (s, i) { return s + i.amount; }, 0) : NaN;
@@ -6376,7 +6389,7 @@
     return '<div class="kpis asset-kpis"><div class="kpi k1"><small>' + esc(label) + ' value</small><b>' + C.fmtShort(val) + '</b><span>' + rows.length + ' holdings · ' + esc(scopeName()) + '</span></div>' +
       '<div class="kpi k2"><small>Invested</small><b>' + C.fmtShort(inv) + '</b><span>cost</span></div>' +
       '<div class="kpi ' + (pnl >= 0 ? 'k2' : 'k5') + '"><small>Total P&amp;L</small><b>' + sgn(pnl, C.fmtShort) + '</b><span>' + C.fmtPct(inv ? pnl / inv * 100 : 0) + '</span></div>' +
-      '<div class="kpi ' + (day >= 0 ? 'k3' : 'k5') + '"><small>Today</small><b>' + sgn(day, C.fmtShort) + '</b><span>' + C.fmtPct(prev ? day / prev * 100 : 0) + '</span></div></div>';
+      '<div class="kpi ' + (day >= 0 ? 'k3' : 'k5') + '"><small>' + dayWord() + '</small><b>' + sgn(day, C.fmtShort) + '</b><span>' + C.fmtPct(prev ? day / prev * 100 : 0) + '</span></div></div>';
   }
   function renderStocks(el) {
     var t = C.summarize(S, ctx(), scopeOpts());
@@ -6439,7 +6452,7 @@
     if (o.maturityInstr) d.maturityInstr = o.maturityInstr;
     openForm('fd', d, { isNew: true, title: 'Add renewed FD', scanFile: file || null });
   }
-  // ---- 2.8.3: maturity instruction, "Auto-renewed or Withdrawn?", renewal copies and the renewal chain ----
+  // ---- 2.8.3: maturity instruction, "Renewed or redeemed?" (2.14.5 wording), renewal copies and the renewal chain ----
   var FD_INSTR = [['', '—'], ['renew', 'Auto renewal'], ['withdraw', 'Withdraw on maturity'], ['unsure', 'Not sure']];
   function fdInstrLabel(v) { var o = FD_INSTR.filter(function (x) { return x[0] === v; })[0]; return o && v ? o[1] : ''; }
   function fdById(id) { return id ? S.holdings.filter(function (x) { return x.id === id && x.type === 'fd'; })[0] : null; }
@@ -6491,8 +6504,8 @@
   }
   function fdAskHtml(h, f) {
     var ins = h.maturityInstr === 'renew' ? 'Set to auto-renew at the bank. ' : (h.maturityInstr === 'withdraw' ? 'Set to be paid out on maturity. ' : '');
-    return '<div class="fd-ask mt"><b>Matured on ' + C.fmtDate(f.maturityDate) + ': Auto-renewed or Withdrawn?</b><div class="small muted">' + ins + 'Still counted in net worth at its maturity value (' + C.fmtINR(fdMaturityValue(h), 0) + ') until you answer.</div>' +
-      '<div class="row wrap gap mt"><button type="button" class="btn sm' + (h.maturityInstr === 'withdraw' ? ' ghost' : '') + '" data-fdact="autorenewed" data-fid="' + esc(h.id) + '">↻ Auto-renewed</button><button type="button" class="btn sm' + (h.maturityInstr === 'withdraw' ? '' : ' ghost') + '" data-fdact="withdrawn" data-fid="' + esc(h.id) + '">Withdrawn</button></div></div>';
+    return '<div class="fd-ask mt"><b>Matured on ' + C.fmtDate(f.maturityDate) + ': Renewed or redeemed?</b><div class="small muted">' + ins + 'Still counted in net worth at its maturity value (' + C.fmtINR(fdMaturityValue(h), 0) + ') until you mark it redeemed or renewed. It is never closed automatically.</div>' +
+      '<div class="row wrap gap mt"><button type="button" class="btn sm' + (h.maturityInstr === 'withdraw' ? ' ghost' : '') + '" data-fdact="autorenewed" data-fid="' + esc(h.id) + '">↻ Renewed</button><button type="button" class="btn sm' + (h.maturityInstr === 'withdraw' ? '' : ' ghost') + '" data-fdact="withdrawn" data-fid="' + esc(h.id) + '">Mark redeemed</button></div></div>';
   }
   function fdLinksHtml(h) {
     var x = '', rf = fdById(h.renewedFrom), rt = fdById(h.renewedTo), docs = (h.renewalDocIds || []).length;
@@ -6545,7 +6558,7 @@
       var miss = [];
       if (!h.startDate) miss.push('start date'); if (!(h.tenureMonths || h.tenureDays)) miss.push('tenure / maturity date'); if (!(f.rate > 0)) miss.push('rate (or maturity amount)');
       var diff = +h.maturityAmount > 0 && f.maturity ? +h.maturityAmount - f.maturity : 0;
-      return '<div class="fd-card' + (f.matured ? ' matured' : '') + (inact ? ' closed' : '') + '" data-id="' + esc(r.id) + '"><div class="row between"><div><b>' + esc(h.bank || 'FD') + '</b>' + (h.fdNo ? ' <small class="muted">#' + esc(h.fdNo) + '</small>' : '') + (h.nominee ? ' <small class="muted">· Nominee: ' + esc(h.nominee) + '</small>' : '') + (inact ? ' <span class="badge">' + (h.fdStatus === 'renewed' ? 'RENEWED' : 'REDEEMED') + '</span>' : (f.matured ? ' <span class="badge warn fd-unred">Matured – not redeemed</span>' : '')) + '<div class="li-sub">' + esc(r.member) + '</div></div><div class="fd-rate">' + (f.rate ? (+f.rate).toFixed(2) + '%' : '—') + '<small>' + (f.rateDerived ? 'from maturity amt' : fdCompLabel(f.compounding)) + '</small></div></div>' +
+      return '<div class="fd-card' + (f.matured ? ' matured' : '') + (inact ? ' closed' : '') + '" data-id="' + esc(r.id) + '"><div class="row between"><div><b>' + esc(h.bank || 'FD') + '</b>' + (h.fdNo ? ' <small class="muted">#' + esc(h.fdNo) + '</small>' : '') + (h.nominee ? ' <small class="muted">· Nominee: ' + esc(h.nominee) + '</small>' : '') + (inact ? ' <span class="badge">' + (h.fdStatus === 'renewed' ? 'RENEWED' : 'REDEEMED') + '</span>' : (f.matured ? ' <span class="badge warn fd-unred">MATURED</span> <small class="muted">not redeemed</small>' : '')) + '<div class="li-sub">' + esc(r.member) + '</div></div><div class="fd-rate">' + (f.rate ? (+f.rate).toFixed(2) + '%' : '—') + '<small>' + (f.rateDerived ? 'from maturity amt' : fdCompLabel(f.compounding)) + '</small></div></div>' +
         '<div class="fd-kv"><div><small>Principal</small><b>' + C.fmtINR(p0, 0) + '</b></div><div><small>Value today</small><b>' + C.fmtINR(r.value, 0) + '</b></div><div><small>Interest so far</small><b class="gain">' + C.fmtINR(f.interestEarned || 0, 0) + '</b></div>' +
         '<div><small>Maturity amount</small><b>' + C.fmtINR(f.maturity || p0, 0) + '</b></div><div><small>Interest at maturity</small><b class="gain">' + C.fmtINR(f.interestAtMaturity || 0, 0) + '</b></div><div><small>Effective yield</small><b>' + (f.yield ? f.yield.toFixed(2) + '%' : '—') + '</b></div></div>' +
         '<div class="fd-prog"><i style="width:' + prog.toFixed(1) + '%"></i></div><div class="row between small muted"><span>' + (h.startDate ? C.fmtDate(h.startDate) : '—') + '</span><span>' + (f.matured ? 'matured' : (f.maturityDate ? f.daysLeft + ' days left' : '')) + '</span><span>' + (f.maturityDate ? C.fmtDate(f.maturityDate) : '—') + '</span></div>' +
@@ -6569,7 +6582,7 @@
           }).join('') + '</details>';
       }).join('');
     } else x += '<div class="fd-grid">' + list.map(fdCard).join('') + '</div>';
-    if (matured.length) x += '<p class="hint mt">' + matured.length + ' matured FD' + (matured.length === 1 ? ' is' : 's are') + ' still counted in net worth. Answer <b>Auto-renewed or Withdrawn?</b> on each: Withdrawn marks it redeemed (paid out); Auto-renewed marks it renewed and opens <i>Add renewed FD</i>, where you can scan the renewal advice.</p>';
+    if (matured.length) x += '<p class="hint mt">' + matured.length + ' matured FD' + (matured.length === 1 ? ' is' : 's are') + ' still counted in net worth at maturity value. Answer <b>Renewed or redeemed?</b> on each: <i>Mark redeemed</i> = paid out (then it leaves net worth); <i>Renewed</i> marks it renewed and opens <i>Add renewed FD</i>, where you can scan the renewal advice.</p>';
     if (closed.length) {
       var cv = closed.reduce(function (sm, r) { return sm + fdMaturityValue(r.h); }, 0);
       x += ' <button class="btn ghost sm mt" data-act="fdclosed">' + (fdShowClosed ? 'Hide' : 'Show') + ' redeemed / renewed (' + closed.length + ')</button>';

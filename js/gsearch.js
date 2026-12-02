@@ -39,7 +39,7 @@
         var pl = opts.platform ? opts.platform(h, mById[h.memberId]) : (h.source || '');
         push({ kind: 'mf', id: h.id, label: h.name || h.msId || 'Mutual fund', icon: '🧺', sub: who + (h.folio ? ' · Folio ' + h.folio : '') + (pl ? ' · ' + pl : ''), keys: (h.schemeCode || '') + ' ' + (h.isin || '') + ' ' + (h.msId || '') + ' ' + (h.folio || '') + ' ' + pl });
       } else if (cls === 'fd') {
-        push({ kind: 'fd', id: h.id, label: (h.bankShort || h.bank || 'FD') + (h.fdNo ? ' #' + h.fdNo : ''), icon: '🏦', sub: who + (h.principal ? ' · ₹' + (C ? C.fmtNum(+h.principal, 0) : h.principal) : '') + (h.fdStatus === 'closed' ? ' · redeemed' : (h.fdStatus === 'renewed' ? ' · renewed' : '')), keys: (h.bank || '') + ' ' + (h.fdNo || '') + ' ' + (h.holderName || '') + ' ' + (h.nominee || '') + ' fd fixed deposit' });
+        push({ kind: 'fd', id: h.id, label: (h.bankShort || h.bank || 'FD') + (h.fdNo ? ' #' + h.fdNo : ''), icon: '🏦', sub: who + (h.principal ? ' · ₹' + (C ? C.fmtNum(+h.principal, 0) : h.principal) : '') + (h.fdStatus === 'closed' || h.fdStatus === 'redeemed' ? ' · redeemed' : (h.fdStatus === 'renewed' ? ' · renewed' : '')), keys: (h.bank || '') + ' ' + (h.fdNo || '') + ' ' + (h.holderName || '') + ' ' + (h.nominee || '') + ' fd fixed deposit' });
       } else {
         push({ kind: 'other', id: h.id, label: h.name || (C ? C.CLASS_LABEL[h.type] : h.type) || 'Asset', icon: '💼', sub: who + ' · ' + ((C && C.CLASS_LABEL[h.type]) || h.type), keys: h.type + ' ' + (h.notes || '') });
       }

@@ -150,7 +150,7 @@
   var INSTR = { renew: 'Auto renewal', withdraw: 'Withdraw on maturity', unsure: 'Not sure' };
   function fdStatus(r) {
     var hh = r.h, f = r.m.fd || {};
-    if (hh.fdStatus === 'closed') return 'Redeemed' + (hh.closedDate ? ' ' + dt(hh.closedDate) : '');
+    if (hh.fdStatus === 'closed' || hh.fdStatus === 'redeemed') return 'Redeemed' + (hh.closedDate ? ' ' + dt(hh.closedDate) : '');
     if (hh.fdStatus === 'renewed') return 'Renewed' + (hh.closedDate ? ' ' + dt(hh.closedDate) : '');
     if (f.matured) return 'Matured, not redeemed';
     return 'Active · ' + (fin(f.daysLeft) ? f.daysLeft + ' days left' : '');
@@ -436,7 +436,8 @@
       }).filter(Boolean), { foot: ['Total'].concat(keys.map(function (k) { return lakh(all.byClass[k]); })).concat([inr(all.value)]), num: keys.map(function (k, i) { return i + 1; }).concat([keys.length + 1]) }));
     }],
     ['fdladder', 'FD ladder', 'Maturity value by year and month', function (env, scope, d) {
-      var act = summ(env, scope, { cls: 'fd' }).rows.filter(function (r) { return r.m.fd && !r.m.fd.matured; }), byY = {};
+      // 2.14.5: matured FDs not yet redeemed / renewed are still held and stay in the ladder (at their maturity month)
+      var act = summ(env, scope, { cls: 'fd' }).rows.filter(function (r) { return r.m.fd && r.m.fd.maturityDate; }), byY = {};
       act.forEach(function (r) { var dd = r.m.fd.maturityDate, k = dd.getFullYear() + '-' + ('0' + (dd.getMonth() + 1)).slice(-2); byY[k] = byY[k] || { n: 0, v: 0, banks: [] }; byY[k].n++; byY[k].v += (+r.h.maturityAmount || r.m.fd.maturity); if (byY[k].banks.indexOf(r.h.bankShort || r.h.bank) < 0) byY[k].banks.push(r.h.bankShort || r.h.bank); });
       d.blocks.push(table(['Month', 'FDs', 'Maturity value', 'Banks'], Object.keys(byY).sort().map(function (k) { var p = k.split('-'); return [new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), String(byY[k].n), money(byY[k].v), byY[k].banks.join(', ')]; }), { num: [1, 2], empty: 'No active FDs' }));
     }],

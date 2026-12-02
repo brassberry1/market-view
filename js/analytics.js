@@ -79,7 +79,7 @@
         a = by[ys] = {
           ys: ys, symbol: r.h.symbol, label: C.stockLabel(r.h), isin: r.h.isin || '', exchange: r.h.exchange || 'NSE', name: r.name, qty: 0, invested: 0, value: 0, pnl: 0, dayChange: 0, cost: 0,
           price: r.m.price, prevClose: r.m.prevClose, hasPrice: r.m.hasPrice, priceSource: r.m.priceSource,
-          dayPct: r.m.hasPrice ? r.dayChangePct : NaN,
+          dayPct: r.m.hasPrice && r.m.dayKnown !== false ? r.dayChangePct : NaN, // 2.14.5: no previous close / implausible move -> unknown (not an advance, decline or unchanged)
           dayHigh: q.dayHigh, dayLow: q.dayLow, volume: q.volume,
           high52: fin(q.high52) ? q.high52 : st.high52, low52: fin(q.low52) ? q.low52 : st.low52,
           ath: st.ath, atl: st.atl, athDate: st.athDate, atlDate: st.atlDate, athClose: st.athClose,

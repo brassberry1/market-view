@@ -180,7 +180,11 @@
   // so a missing previous close read as 0 and the whole market value of the holding was counted as "today's profit"
   // (same for MF NAVs from AMFI, which have no previous NAV). A previous close carried over from an older quote
   // or a NAV from days ago also turned several days of movement into "today".
-  var DAY_GUARD = 0.25; // a single holding moving more than 25% of its value in a day is treated as bad data
+  // 2.14.5: the plausibility bound is a % move against the previous close: more than ±25% for a stock (NSE / BSE price
+  // bands top out at 20%) or ±15% for a mutual fund NAV is almost always an unadjusted split / bonus, paise vs rupees
+  // or a stale previous close, so that holding is left out of today's total (flagged). Before 2.14.5 the bound was
+  // 25% of the smaller of today's / previous value, which also dropped real falls of 21-25%.
+  var DAY_PCT_MAX = 25, MF_DAY_PCT_MAX = 15;
   function realNum(v) { return typeof v === 'number' && isFinite(v) ? v : NaN; }
   function istDayKey(ms) { return new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10); }
   function prevWeekdayKey(key) { var d = new Date(key + 'T00:00:00Z'); do { d = new Date(+d - DAY); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6); return d.toISOString().slice(0, 10); }
@@ -210,13 +214,16 @@
     var k = navDayKey(nav && nav.date); if (!k) return false;
     return k >= prevWeekdayKey(lastSessionKey(now));
   }
-  // returns { change, pct, flag } for qty units moving from prev to price (sign -1 for shorts)
-  function dayMove(qty, price, prev, sign) {
-    if (!(price > 0) || !(prev > 0) || !qty) return { change: 0, pct: 0 };
-    var ch = qty * (price - prev) * sign, pct = (price - prev) / prev * 100 * sign;
-    var base = Math.abs(qty * Math.min(price, prev)); // ±25% of the holding value (today or at the previous close, the smaller)
-    if (base > 0 && Math.abs(ch) > DAY_GUARD * base) return { change: 0, pct: 0, flag: 'Day move of ' + (Math.round(pct * 10) / 10) + '% (price ' + price + ' vs previous ' + prev + ') looks wrong: left out of today\'s total' };
-    return { change: ch, pct: pct };
+  // returns { change, pct, known, flag } for qty units moving from prev to price (sign -1 for shorts).
+  // known = false: no usable previous close / NAV (only a positive finite number counts; JSON-cached NaN is null)
+  // or an implausible move; such a holding adds 0 and is left out of advances / declines.
+  function posNum(v) { return typeof v === 'number' && isFinite(v) && v > 0 ? v : NaN; }
+  function dayMove(qty, price, prev, sign, maxPct) {
+    price = posNum(price); prev = posNum(prev); sign = sign || 1;
+    if (isNaN(price) || isNaN(prev) || !qty) return { change: 0, pct: 0, known: false };
+    var raw = (price - prev) / prev * 100, lim = maxPct > 0 ? maxPct : DAY_PCT_MAX;
+    if (Math.abs(raw) > lim) return { change: 0, pct: 0, known: false, flag: 'Day move of ' + (Math.round(raw * 10) / 10) + '% (price ' + price + ' vs previous ' + prev + ') looks wrong: left out of today\'s total' };
+    return { change: qty * (price - prev) * sign, pct: raw * sign, known: true };
   }
 
   function stockMetrics(h, q, now) {
@@ -234,7 +241,7 @@
     var mv = hasPrice ? qty * price : cost;
     var pnl = hasPrice ? (short ? cost - mv : mv - cost) : 0;
     // today's change: only a market price from a current (today's session, not stale) quote with a real previous close
-    var dm = (hasPrice && !manual && !fromFile && quoteIsCurrent(q, now)) ? dayMove(qty, price, prev, short ? -1 : 1) : { change: 0, pct: 0 };
+    var dm = (hasPrice && !manual && !fromFile && quoteIsCurrent(q, now)) ? dayMove(qty, price, prev, short ? -1 : 1, DAY_PCT_MAX) : { change: 0, pct: 0, known: false };
     // priceSource: 'live' (fresh quote), 'stale' (last known price; latest refresh failed), 'cost' (no price ever -> valued at cost)
     var src = manual ? 'manual' : (fromFile ? 'file' : (hasPrice ? (q.stale ? 'stale' : 'live') : 'cost'));
     return {
@@ -246,6 +253,7 @@
       pnlPct: cost ? (pnl / cost) * 100 : 0,
       dayChange: dm.change,
       dayChangePct: dm.pct,
+      dayKnown: !!dm.known,
       dayFlag: dm.flag || ''
     };
   }
@@ -259,12 +267,13 @@
     var fileNav = !(n > 0) && +h.lastNav > 0 ? +h.lastNav : NaN;
     var value = isNaN(n) ? (fileNav > 0 ? units * fileNav : invested) : units * n;
     var prev = nav ? realNum(nav.prevNav) : NaN;
-    var dm = (!isNaN(n) && navIsCurrent(nav, now)) ? dayMove(units, n, prev, 1) : { change: 0, pct: 0 };
+    var dm = (!isNaN(n) && navIsCurrent(nav, now)) ? dayMove(units, n, prev, 1, MF_DAY_PCT_MAX) : { change: 0, pct: 0, known: false };
     return {
       price: isNaN(n) ? fileNav : n, hasPrice: !isNaN(n), priceSource: isNaN(n) ? (fileNav > 0 ? 'file' : 'cost') : 'nav', invested: invested, value: value,
       pnl: value - invested, pnlPct: invested ? ((value - invested) / invested) * 100 : 0,
       dayChange: dm.change,
       dayChangePct: dm.pct,
+      dayKnown: !!dm.known,
       dayFlag: dm.flag || ''
     };
   }
@@ -322,7 +331,9 @@
   // 2.6: view filter by asset class: 'stock' | 'mf' | 'fd' | 'other' (PPF, EPF, NPS, gold, bonds, property...)
   // 2.7.9: an FD marked Redeemed (paid out; stored as 'closed') or Renewed no longer counts in net worth or any total.
   // 2.8.0: maturity alone never makes an FD inactive (no auto-close).
-  function fdInactive(h) { return !!h && h.type === 'fd' && (h.fdStatus === 'closed' || h.fdStatus === 'renewed'); }
+  // 2.14.5: 'redeemed' is accepted as the same as 'closed' (the stored value stays 'closed' for older backups / devices).
+  function fdRedeemed(h) { return !!h && h.type === 'fd' && (h.fdStatus === 'closed' || h.fdStatus === 'redeemed'); }
+  function fdInactive(h) { return fdRedeemed(h) || (!!h && h.type === 'fd' && h.fdStatus === 'renewed'); }
   function viewClass(h) { var t = h && h.type; return t === 'stock' || t === 'mf' || t === 'fd' ? t : 'other'; }
   function summarize(state, ctx, opts) {
     opts = opts || {};
@@ -427,10 +438,17 @@
   function parseMfLatest(json) {
     var j = typeof json === 'string' ? JSON.parse(json) : json;
     var d = (j && j.data) || [];
+    // 2.14.5: '/latest' has one NAV; '?startDate=&endDate=' (last ~2 weeks) has the previous one too. Rows are
+    // ordered newest first by date (not trusted as given); the previous NAV counts only when it is a real positive
+    // number from at most 7 days before the latest NAV (weekends / holidays), otherwise there is no day change.
+    d = d.filter(function (r) { return r && posNum(parseFloat(r.nav)) > 0 && navDayKey(r.date); })
+      .sort(function (a, b) { return navDayKey(b.date) < navDayKey(a.date) ? -1 : (navDayKey(b.date) > navDayKey(a.date) ? 1 : 0); });
     if (!d.length) throw new Error('No NAV');
+    var k0 = navDayKey(d[0].date), k1 = d[1] ? navDayKey(d[1].date) : '';
+    var gap = k1 ? (Date.parse(k0) - Date.parse(k1)) / DAY : 0, prevOk = gap > 0 && gap <= 7;
     return {
       nav: parseFloat(d[0].nav), date: d[0].date,
-      prevNav: d[1] ? parseFloat(d[1].nav) : NaN,
+      prevNav: prevOk ? parseFloat(d[1].nav) : NaN, prevDate: prevOk ? d[1].date : '',
       name: j.meta && j.meta.scheme_name, house: j.meta && j.meta.fund_house, category: j.meta && j.meta.scheme_category
     };
   }
@@ -1883,7 +1901,7 @@
     num: num, fmtINR: fmtINR, fmtShort: fmtShort, fmtNum: fmtNum, fmtPct: fmtPct,
     parseDate: parseDate, isoDate: isoDate, addMonths: addMonths, fmtDate: fmtDate, isMarketOpen: isMarketOpen, istNow: istNow,
     yahooSymbol: yahooSymbol, fdValue: fdValue, fdSolveRate: fdSolveRate, fdMaturityDate: fdMaturityDate, fdAmountAt: fdAmountAt,
-    stockMetrics: stockMetrics, mfMetrics: mfMetrics, dayMove: dayMove, quoteIsCurrent: quoteIsCurrent, navIsCurrent: navIsCurrent, lastSessionKey: lastSessionKey, navDayKey: navDayKey, otherMetrics: otherMetrics, holdingRow: holdingRow, summarize: summarize, fdInactive: fdInactive,
+    stockMetrics: stockMetrics, mfMetrics: mfMetrics, dayMove: dayMove, quoteIsCurrent: quoteIsCurrent, navIsCurrent: navIsCurrent, lastSessionKey: lastSessionKey, navDayKey: navDayKey, otherMetrics: otherMetrics, holdingRow: holdingRow, summarize: summarize, fdInactive: fdInactive, fdRedeemed: fdRedeemed, DAY_PCT_MAX: DAY_PCT_MAX, MF_DAY_PCT_MAX: MF_DAY_PCT_MAX,
     sortRows: sortRows, filterRows: filterRows, CLASS_LABEL: CLASS_LABEL, assetClass: assetClass,
     parseYahooChart: parseYahooChart, parseYahooSearch: parseYahooSearch, parseMfLatest: parseMfLatest, parseMfNavOnOrBefore: parseMfNavOnOrBefore, mfSipDates: mfSipDates, applyMfSipSchedule: applyMfSipSchedule, parseAmfiNav: parseAmfiNav,
     parseRss: parseRss, newsUrl: newsUrl, parseYahooSpark: parseYahooSpark, parseNewsJson: parseNewsJson, groupNewsUrl: groupNewsUrl, matchNewsSymbol: matchNewsSymbol, newsShortName: newsShortName, newsQuery: newsQuery, decodeEntities: decodeEntities,
