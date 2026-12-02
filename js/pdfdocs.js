@@ -172,6 +172,45 @@
     var body = rows.map(function (r) { t.i += r.invested; t.v += r.value; return [txt(r.name), C.CLASS_LABEL[r.cls] || 'Other', withWho ? personNameOf(env, r.memberId) : txt(folderName(env, r.memberId)), dt(r.h.date), money(r.invested), money(r.value), gl(r.pnl), txt(r.h.notes)]; });
     return table(['Asset', 'Type', withWho ? 'Person' : 'Folder', 'Date', 'Invested', 'Value', 'Gain / loss', 'Notes'], body, { foot: rows.length ? ['Total · ' + rows.length, '', '', '', inr(t.i), inr(t.v), gl(t.v - t.i), ''] : null, num: [4, 5, 6], empty: 'No other assets' });
   }
+  // 2.14.6: Sovereign Gold Bonds and bonds
+  function debtStatus(r) { if (C.debtRedeemed(r.h)) return 'Redeemed' + (r.h.closedDate ? ' ' + dt(r.h.closedDate) : ''); return r.m.matured ? 'Matured, not redeemed' : 'Active'; }
+  function sgbTable(env, rows, withWho) {
+    var t = { g: 0, i: 0, v: 0, p: 0 };
+    var body = rows.map(function (r) { var i = r.m.sgb || {}; t.g += +r.h.qty || 0; t.i += r.invested; t.v += r.value; t.p += i.paid || 0;
+      return [txt(r.name) + (r.h.symbol ? '\n' + C.cleanSymbol(r.h.symbol) : ''), withWho ? personNameOf(env, r.memberId) : txt(folderName(env, r.memberId)), +r.h.qty > 0 ? C.fmtNum(r.h.qty, 4) : '—', +r.h.issuePrice > 0 ? money(+r.h.issuePrice) : '—', dt(i.issueDate), dt(i.maturityDate), money(r.invested), money(r.value), money(i.paid || 0), i.next ? dt(i.next) + '\n' + inr(i.nextAmount) : '—', debtStatus(r)]; });
+    return table(['Series', withWho ? 'Person' : 'Folder', 'Grams', 'Issue price', 'Issued', 'Matures', 'Invested', 'Value', 'Interest so far', 'Next payout', 'Status'], body, { foot: rows.length ? ['Total · ' + rows.length, '', C.fmtNum(t.g, 3), '', '', '', inr(t.i), inr(t.v), inr(t.p), '', ''] : null, num: [2, 3, 6, 7, 8], empty: 'No Sovereign Gold Bonds' });
+  }
+  function bondTable(env, rows, withWho) {
+    var t = { i: 0, v: 0, a: 0 };
+    var body = rows.map(function (r) { var i = r.m.bond || {}; t.i += r.invested; t.v += r.value; t.a += i.accrued || 0;
+      return [txt(r.name) + (r.h.isin ? '\n' + r.h.isin : ''), withWho ? personNameOf(env, r.memberId) : txt(folderName(env, r.memberId)), +r.h.qty > 0 ? C.fmtNum(r.h.qty, 4) : '—', +r.h.faceValue > 0 ? money(+r.h.faceValue) : '—', +r.h.coupon > 0 ? (+r.h.coupon) + '% ' + C.couponText(r.h.couponFreq) : '—', dt(i.maturityDate), money(r.invested), money(r.value), money(i.accrued || 0), debtStatus(r)]; });
+    return table(['Bond', withWho ? 'Person' : 'Folder', 'Qty', 'Face value', 'Coupon', 'Matures', 'Invested', 'Value', 'Accrued coupon', 'Status'], body, { foot: rows.length ? ['Total · ' + rows.length, '', '', '', '', '', inr(t.i), inr(t.v), inr(t.a), ''] : null, num: [2, 3, 6, 7, 8], empty: 'No bonds' });
+  }
+  function debtBlocks(env, d, t, withWho) {
+    var sg = byType(t, 'sgb'), bd = byType(t, 'bond');
+    if (sg.length) { d.blocks.push(h('Sovereign Gold Bonds')); d.blocks.push(sgbTable(env, sg, withWho)); }
+    if (bd.length) { d.blocks.push(h('Bonds')); d.blocks.push(bondTable(env, bd, withWho)); }
+  }
+  // the classes of a chart / table: SGBs / bonds only when held
+  function classKeys(t) { return ['stock', 'mf', 'fd'].concat(['sgb', 'bond'].filter(function (k) { return byType(t, k).length; })).concat(['other']); }
+  function sgbDoc(env, scope) {
+    var d = base(env, scope, 'Sovereign Gold Bonds', 'sgbs', 'Series, grams, issue price, interest received, next payout, maturity'), t = summ(env, scope, { cls: 'sgb', includeClosed: true });
+    var act = t.rows.filter(function (r) { return !C.debtRedeemed(r.h); });
+    var V = act.reduce(function (s, r) { return s + r.value; }, 0), I = act.reduce(function (s, r) { return s + r.invested; }, 0), P = act.reduce(function (s, r) { return s + ((r.m.sgb || {}).paid || 0); }, 0), G = act.reduce(function (s, r) { return s + (+r.h.qty || 0); }, 0);
+    d.blocks.push(kpis([{ label: 'Value', value: lakh(V), sub: inr(V) }, { label: 'Invested', value: lakh(I) }, { label: 'Gold', value: C.fmtNum(G, 3) + ' g', sub: act.length + ' SGBs' }, { label: 'Interest so far', value: lakh(P), tone: 'gain' }]));
+    d.blocks.push(sgbTable(env, t.rows, true));
+    d.blocks.push(note('Interest: 2.5% a year on the issue price, paid half-yearly. Value: live NSE / BSE price of the SGB when loaded, else the price per gram you set, else the issue / buy price. A matured SGB keeps counting until marked redeemed.'));
+    return d;
+  }
+  function bondDoc(env, scope) {
+    var d = base(env, scope, 'Bonds', 'bonds', 'Bonds, NCDs, G-secs and T-bills: coupon, accrued interest, maturity'), t = summ(env, scope, { cls: 'bond', includeClosed: true });
+    var act = t.rows.filter(function (r) { return !C.debtRedeemed(r.h); });
+    var V = act.reduce(function (s, r) { return s + r.value; }, 0), I = act.reduce(function (s, r) { return s + r.invested; }, 0), A = act.reduce(function (s, r) { return s + ((r.m.bond || {}).accrued || 0); }, 0), Y = act.reduce(function (s, r) { return s + ((r.m.bond || {}).perYear || 0); }, 0);
+    d.blocks.push(kpis([{ label: 'Value', value: lakh(V), sub: inr(V) }, { label: 'Invested', value: lakh(I) }, { label: 'Coupon a year', value: lakh(Y), sub: act.length + ' bonds' }, { label: 'Accrued coupon', value: lakh(A), tone: 'gain' }]));
+    d.blocks.push(bondTable(env, t.rows, true));
+    d.blocks.push(note('Value: live price for a listed bond when loaded, else the price you set, else face value; a matured bond counts at face value until marked redeemed.'));
+    return d;
+  }
   function classSummary(t) {
     var keys = Object.keys(t.byClass || {}).sort(function (a, b) { return (t.byClass[b] || 0) - (t.byClass[a] || 0); });
     return table(['Asset class', 'Value', 'Share'], keys.map(function (k) { return [C.CLASS_LABEL[k] || k, money(t.byClass[k]), ((t.byClass[k] || 0) / (t.value || 1) * 100).toFixed(1) + '%']; }), { foot: keys.length ? ['Total', inr(t.value), '100%'] : null, num: [1, 2], empty: 'No holdings' });
@@ -193,13 +232,15 @@
       var pt = C.summarize(env.S, ctxOf(env), { memberIds: foldersOf(env, p.id).map(function (m) { return m.id; }) });
       return { p: p, t: pt };
     });
-    d.blocks.push(table(['Person', 'Entity', 'Stocks', 'Mutual funds', 'FDs', 'Other', 'Net worth', 'Share', 'Gain / loss'], rows.map(function (x) {
+    var ck = classKeys(t), CN = { stock: 'Stocks', mf: 'Mutual funds', fd: 'FDs', sgb: 'SGBs', bond: 'Bonds', other: 'Other' };
+    var tv = function (k) { return byType(t, k).reduce(function (s, r) { return s + r.value; }, 0); };
+    d.blocks.push(table(['Person', 'Entity'].concat(ck.map(function (k) { return CN[k]; })).concat(['Net worth', 'Share', 'Gain / loss']), rows.map(function (x) {
       var bc0 = function (k) { return x.t.rows.filter(function (r) { return C.viewClass(r.h) === k; }).reduce(function (s, r) { return s + r.value; }, 0); }, bc = function (k) { var v = bc0(k); return v ? v : NaN; };
-      return [x.p.name + (x.p.relation ? '\n' + x.p.relation : ''), txt(x.p.entity), lakh(bc('stock')), lakh(bc('mf')), lakh(bc('fd')), lakh(bc('other')), money(x.t.value), (x.t.value / (t.value || 1) * 100).toFixed(1) + '%', gl(x.t.pnl)];
-    }), { foot: ['Total', '', lakh(byType(t, 'stock').reduce(function (s, r) { return s + r.value; }, 0)), lakh(byType(t, 'mf').reduce(function (s, r) { return s + r.value; }, 0)), lakh(byType(t, 'fd').reduce(function (s, r) { return s + r.value; }, 0)), lakh(byType(t, 'other').reduce(function (s, r) { return s + r.value; }, 0)), inr(t.value), '100%', gl(t.pnl)], num: [2, 3, 4, 5, 6, 7, 8] }));
+      return [x.p.name + (x.p.relation ? '\n' + x.p.relation : ''), txt(x.p.entity)].concat(ck.map(function (k) { return lakh(bc(k)); })).concat([money(x.t.value), (x.t.value / (t.value || 1) * 100).toFixed(1) + '%', gl(x.t.pnl)]);
+    }), { foot: ['Total', ''].concat(ck.map(function (k) { return lakh(tv(k)); })).concat([inr(t.value), '100%', gl(t.pnl)]), num: ck.map(function (k, i) { return i + 2; }).concat([ck.length + 2, ck.length + 3, ck.length + 4]) }));
     d.blocks.push(h('Net worth by asset class'));
     d.blocks.push(classSummary(t));
-    d.blocks.push(chart('Portfolio value by asset class', ['stock', 'mf', 'fd', 'other'].map(function (k) {
+    d.blocks.push(chart('Portfolio value by asset class', classKeys(t).map(function (k) {
       return { label: C.CLASS_LABEL[k] || k, value: byType(t, k).reduce(function (s, r) { return s + r.value; }, 0), display: lakh(byType(t, k).reduce(function (s, r) { return s + r.value; }, 0)) };
     })));
     d.blocks.push(h('Sub-folders & brokers'));
@@ -215,13 +256,14 @@
       profileBlocks(env, x.p, true).forEach(function (b) { d.blocks.push(b); });
       d.blocks.push(kpis([{ label: 'Net worth', value: lakh(x.t.value) }, { label: 'Invested', value: lakh(x.t.invested) }, { label: 'Gain / loss', value: (x.t.pnl > 0 ? '+' : '') + lakh(x.t.pnl), sub: C.fmtPct(x.t.pnlPct), tone: tone(x.t.pnl) }, { label: 'Holdings', value: String(x.t.rows.length) }]));
       d.blocks.push(classSummary(x.t));
-      d.blocks.push(chart('Net worth by asset class · ' + x.p.name, ['stock', 'mf', 'fd', 'other'].map(function (k) {
+      d.blocks.push(chart('Net worth by asset class · ' + x.p.name, classKeys(x.t).map(function (k) {
         var v = byType(x.t, k).reduce(function (s, r) { return s + r.value; }, 0);
         return { label: C.CLASS_LABEL[k] || k, value: v, display: lakh(v) };
       })));
       d.blocks.push(h('Stocks')); d.blocks.push(stockTable(env, byType(x.t, 'stock'), false));
       d.blocks.push(h('Mutual funds')); d.blocks.push(mfTable(env, byType(x.t, 'mf'), false));
       d.blocks.push(h('Fixed deposits')); d.blocks.push(fdTable(env, C.summarize(env.S, ctxOf(env), { memberIds: foldersOf(env, x.p.id).map(function (m) { return m.id; }), cls: 'fd', includeClosed: true }).rows, false));
+      debtBlocks(env, d, x.t, false);
       d.blocks.push(h('Other assets')); d.blocks.push(otherTable(env, byType(x.t, 'other'), false));
     });
     d.blocks.push(note('PAN, Aadhaar, account and client numbers are masked (last 4 shown). Values use the latest prices and NAVs loaded in the app.'));
@@ -243,6 +285,7 @@
     d.blocks.push(h('Stocks')); d.blocks.push(stockTable(env, byType(t, 'stock'), false));
     d.blocks.push(h('Mutual funds')); d.blocks.push(mfTable(env, byType(t, 'mf'), false));
     d.blocks.push(h('Fixed deposits')); d.blocks.push(fdTable(env, C.summarize(env.S, ctxOf(env), { memberIds: scopeIds(env, scope), cls: 'fd', includeClosed: true }).rows, false));
+    debtBlocks(env, d, t, false);
     d.blocks.push(h('Other assets')); d.blocks.push(otherTable(env, byType(t, 'other'), false));
     d.blocks.push(note('IDs and account numbers are masked (last 4 shown). * = statement price, live NAV / price not loaded yet.'));
     return d;
@@ -289,20 +332,21 @@
     return d;
   }
   function otherDoc(env, scope) {
-    var d = base(env, scope, 'Other assets', 'other-assets', 'PPF, EPF, NPS, gold, bonds, property, crypto'), t = summ(env, scope, { cls: 'other' });
+    var d = base(env, scope, 'Other assets', 'other-assets', 'PPF, EPF, NPS, gold, property, crypto'), t = summ(env, scope, { cls: 'other' });
     d.blocks.push(otherTable(env, t.rows, true));
     return d;
   }
   function allHoldingsDoc(env, scope) {
     var d = base(env, scope, 'All holdings', 'all-holdings'), t = summ(env, scope);
     d.blocks.push(headKpis(t));
-    d.blocks.push(chart('Portfolio value by asset class', ['stock', 'mf', 'fd', 'other'].map(function (k) {
+    d.blocks.push(chart('Portfolio value by asset class', classKeys(t).map(function (k) {
       var v = byType(t, k).reduce(function (s, r) { return s + r.value; }, 0);
       return { label: C.CLASS_LABEL[k] || k, value: v, display: lakh(v) };
     })));
     d.blocks.push(h('Stocks')); d.blocks.push(stockTable(env, byType(t, 'stock'), true));
     d.blocks.push(h('Mutual funds')); d.blocks.push(mfTable(env, byType(t, 'mf'), true));
     d.blocks.push(h('Fixed deposits')); d.blocks.push(fdTable(env, byType(t, 'fd'), true));
+    debtBlocks(env, d, t, true);
     d.blocks.push(h('Other assets')); d.blocks.push(otherTable(env, byType(t, 'other'), true));
     return d;
   }
@@ -331,7 +375,7 @@
       d.blocks.push(headKpis(t));
       d.blocks.push(kpis([{ label: 'Day change', value: (t.dayChange > 0 ? '+' : '') + lakh(t.dayChange), sub: C.fmtPct(t.dayChangePct), tone: tone(t.dayChange) }, { label: 'XIRR (all)', value: fin(xr.rate) ? C.fmtPct(xr.rate * 100) : '—', sub: fin(xr.rate) ? 'annualised' : (xr.reason || ''), tone: fin(xr.rate) ? tone(xr.rate) : '' }]));
       d.blocks.push(h('By asset class')); d.blocks.push(classSummary(t));
-      d.blocks.push(chart('Portfolio value by asset class', ['stock', 'mf', 'fd', 'other'].map(function (k) {
+      d.blocks.push(chart('Portfolio value by asset class', classKeys(t).map(function (k) {
         var v = byType(t, k).reduce(function (s, r) { return s + r.value; }, 0);
         return { label: C.CLASS_LABEL[k] || k, value: v, display: lakh(v) };
       })));
@@ -484,7 +528,9 @@
     add('mf', 'Statements', 'Mutual fund statement', 'Scheme, folio number, units, NAV, invested, value, gain, XIRR', function () { return mfDoc(env, scope); });
     add('fd', 'Statements', 'Fixed deposit statement', 'Bank, FD no., holder, nominee, principal, rate, maturity, status', function () { return fdDoc(env, scope); });
     add('stocks', 'Statements', 'Stock holdings', 'Quantity, average, price, value and gain per stock', function () { return stocksDoc(env, scope); });
-    add('other', 'Statements', 'Other assets', 'PPF, EPF, NPS, gold, bonds, property, crypto', function () { return otherDoc(env, scope); });
+    if ((env.S.holdings || []).some(C.isSgb)) add('sgb', 'Statements', 'Sovereign Gold Bonds', 'Series, grams, issue price, interest received, next payout, maturity', function () { return sgbDoc(env, scope); });
+    if ((env.S.holdings || []).some(C.isBond)) add('bond', 'Statements', 'Bonds', 'Bonds, NCDs, G-secs, T-bills: coupon, accrued interest, maturity', function () { return bondDoc(env, scope); });
+    add('other', 'Statements', 'Other assets', 'PPF, EPF, NPS, gold, property, crypto', function () { return otherDoc(env, scope); });
     add('all', 'Statements', 'All holdings', 'Every stock, fund, FD and other asset in one statement', function () { return allHoldingsDoc(env, scope); });
     REPORTS.forEach(function (r) { add('report:' + r[0], 'Reports', r[1], r[2], function () { return reportDoc(env, scope, r[0]); }); });
     add('docs', 'Documents', 'Documents index', 'List of FD receipts, ID proofs and other files in the app', function () { return docsIndex(env, scope); }, true);
@@ -729,7 +775,7 @@
   }
 
   var PdfDocs = {
-    catalog: catalog, familyProfile: familyProfile, personDoc: personDoc, mfDoc: mfDoc, fdDoc: fdDoc, stocksDoc: stocksDoc, otherDoc: otherDoc, allHoldingsDoc: allHoldingsDoc,
+    catalog: catalog, familyProfile: familyProfile, personDoc: personDoc, mfDoc: mfDoc, fdDoc: fdDoc, stocksDoc: stocksDoc, otherDoc: otherDoc, sgbDoc: sgbDoc, bondDoc: bondDoc, allHoldingsDoc: allHoldingsDoc,
     docsIndex: docsIndex, reportDoc: reportDoc, excelSheets: excelSheets, REPORTS: REPORTS.map(function (r) { return { id: r[0], title: r[1], desc: r[2] }; }),
     scopeName: scopeName, mask: mask, maskPan: maskPan, clean: clean, render: render, toBlob: toBlob, toBytes: toBytes, zip: zip, crc32: crc32
   };

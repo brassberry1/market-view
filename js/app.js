@@ -6,7 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   var STATE_KEY = 'fp_state_v1', CACHE_KEY = 'fp_cache_v1';
-  var APP_VERSION = '2.14.5';
+  var APP_VERSION = '2.14.6';
   var APP_NAME = 'Dugar MarketView', APP_FAMILY = 'Dugar Family';
   var Bridge = window.AndroidBridge || null;
   // Web build: no native bridge, so HTTP goes through js/net.js (CORS relays, queue, cache)
@@ -30,7 +30,10 @@
       // 2.7.0: one-time untouched copy of the 2.6 data before the v3 migration (main names / sub-folders, data style)
       try { if (!localStorage.getItem(STATE_KEY + '_pre27')) localStorage.setItem(STATE_KEY + '_pre27', raw); } catch (e) { }
     }
+    var preDebt = !!raw && !(S.settings && S.settings.debt2146);
     S = C.migrate(S);
+    // 2.14.6: untouched copy of the data before SGBs / bonds were moved out of stocks / Other > Gold
+    if (preDebt && S.settings.debt2146 && S.settings.debt2146.ids.length) { try { if (!localStorage.getItem(STATE_KEY + '_pre2146')) localStorage.setItem(STATE_KEY + '_pre2146', raw); localStorage.setItem(STATE_KEY, JSON.stringify(S)); } catch (e) { } }
     C.setMfMap(S.mfCodeMap || {});
     // 2.8.2: FDs are grouped Person > Bank; every FD keeps a short bank name derived from its bank field
     if (window.FdGroup && FdGroup.migrateFds(S)) { try { localStorage.setItem(STATE_KEY, JSON.stringify(S)); } catch (e) { } }
@@ -169,7 +172,9 @@
       }).then(function () { return failed; });
     }
     return round(batches).then(function (f) { return f.length ? round(f) : f; }).then(function (f) { return f.length ? round(f) : f; }).then(function () {
-      var missing = syms.filter(function (s) { return !got[s]; });
+      var dsy = debtSymbols();
+      // 2.14.6: Yahoo has no SGB / bond quotes ("No data found"), so they get no one-by-one retry; NSE / BSE price them
+      var missing = syms.filter(function (s) { return !got[s] && dsy.indexOf(s) < 0; });
       var errs = 0;
       return pool(missing.slice(0, 25), 2, function (s) {
         return fetchQuote(s).then(function () { got[s] = 1; delete CACHE.quotes[s].stale; tick(); }, function () { errs++; });
@@ -254,8 +259,8 @@
   function isBseScrip(h) { return (h.exchange || 'NSE') === 'BSE' || /^\d{6}$/.test(exSym(h)); }
   // NSE: the new site API (getSymbolData) first, the classic quote-equity API second (the latter is Akamai-blocked on public relays)
   function nseQuote(h) {
-    var sym = encodeURIComponent(exSym(h));
-    return httpGet('https://www.nseindia.com/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N&series=EQ&symbol=' + sym).then(function (t) { return C.parseNseQuote(t); })
+    var sym = encodeURIComponent(exSym(h)), ser = C.isSgb(h) ? 'GB' : (h.nseSeries || 'EQ'); // 2.14.6: SGBs trade in NSE series GB
+    return httpGet('https://www.nseindia.com/api/NextApi/apiClient/GetQuoteApi?functionName=getSymbolData&marketType=N&series=' + ser + '&symbol=' + sym).then(function (t) { return C.parseNseQuote(t); })
       .catch(function () { return httpGet('https://www.nseindia.com/api/quote-equity?symbol=' + sym).then(function (t) { return C.parseNseQuote(t); }); });
   }
   function bseCode(h) {
@@ -309,7 +314,7 @@
     if (!S.settings.liveExchange) return [];
     var ttl = force ? 30000 : quoteTtl(), seen = {}, list = [];
     C.summarize(S, ctx(), {}).rows.forEach(function (r) {
-      if (r.type !== 'stock' || !r.h.symbol) return;
+      if (!(r.type === 'stock' || ((r.cls === 'sgb' || r.cls === 'bond') && !r.m.legacy && !r.m.matured)) || !r.h.symbol) return;
       var ys = C.yahooSymbol(r.h.symbol, r.h.exchange);
       if (seen[ys]) { seen[ys].v += Math.abs(r.m.marketValue || 0); return; }
       seen[ys] = { ys: ys, h: r.h, v: Math.abs(r.m.marketValue || 0) }; list.push(seen[ys]);
@@ -404,7 +409,7 @@
   function refreshAll(opts) {
     opts = opts || {};
     if (refreshing) return Promise.resolve();
-    var syms = stockSymbols();
+    var syms = stockSymbols().concat(debtSymbols().filter(function (s) { return stockSymbols().indexOf(s) < 0; })); // 2.14.6: listed SGBs / bonds
     if (WEB) {
       // respect cache lifetimes: 5 min in market hours, 15 min otherwise; a manual refresh still skips quotes < 20 s old
       var ttl = opts.force ? 20000 : quoteTtl();
@@ -508,9 +513,13 @@
   // 2.6: asset-class view filter ('' = all, 'stock', 'mf', 'fd'), combinable with the person / folder filter.
   // The Stocks, Mutual funds and Fixed deposits screens are one class already, so they ignore it.
   var clsFilter = '';
-  var VIEW_CLS = [['', 'All'], ['stock', '📈 Stocks'], ['mf', '🧺 Mutual funds'], ['fd', '🏦 FDs']];
-  function viewClsLabel(c) { return ({ stock: 'Stocks', mf: 'Mutual funds', fd: 'FDs', other: 'Other' })[c] || 'All assets'; }
-  function clsApplies() { return !!clsFilter && tab !== 'stocks' && tab !== 'mfs' && tab !== 'fds'; }
+  var VIEW_CLS0 = [['', 'All'], ['stock', '📈 Stocks'], ['mf', '🧺 Mutual funds'], ['fd', '🏦 FDs'], ['sgb', '🪙 SGBs'], ['bond', '📜 Bonds']];
+  var VIEW_CLS = VIEW_CLS0;
+  // 2.14.6: SGBs / Bonds only when held or ticked in Settings
+  function viewClsList() { return VIEW_CLS0.filter(function (c) { return (c[0] !== 'sgb' && c[0] !== 'bond') || debtShown(c[0]); }); }
+  function viewClsLabel(c) { return ({ stock: 'Stocks', mf: 'Mutual funds', fd: 'FDs', sgb: 'SGBs', bond: 'Bonds', other: 'Other' })[c] || 'All assets'; }
+  function oneClassTab(t) { return t === 'stocks' || t === 'mfs' || t === 'fds' || t === 'sgbs' || t === 'bonds'; }
+  function clsApplies() { return !!clsFilter && !oneClassTab(tab); }
   function scopeOpts(cardCls) {
     var o = memberFilter ? { memberId: memberFilter } : (personFilter ? { memberIds: scopeIds() } : {});
     var c = cardCls !== undefined && cardCls !== null && cardCls !== 'inherit' ? cardCls : (clsApplies() ? clsFilter : '');
@@ -631,11 +640,11 @@
   function syncBottomNav() {
     $$('#bottomNav [data-bn], #navRudder [data-rd], #navRail [data-navroute]').forEach(function (b) { var on = (b.getAttribute('data-bn') || b.getAttribute('data-rd') || b.getAttribute('data-navroute')) === tab; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   }
-  var RAIL_SHORT = { dashboard: 'Home', fundamentals: 'Fundamentals', mfs: 'Funds', fds: 'FDs', holdings: 'Holdings', analysis: 'Sectors', family: 'Family', docs: 'Docs', downloads: 'Export', import: 'Import', apikeys: 'API keys' };
+  var RAIL_SHORT = { dashboard: 'Home', fundamentals: 'Fundamentals', mfs: 'Funds', fds: 'FDs', sgbs: 'SGBs', bonds: 'Bonds', holdings: 'Holdings', analysis: 'Sectors', family: 'Family', docs: 'Docs', downloads: 'Export', import: 'Import', apikeys: 'API keys' };
   function railLabel(r) { return RAIL_SHORT[r.tab] || r.label; }
-  var QUICK_TILES = [['market', '📡', 'Live market'], ['stocks', '📈', 'Stocks'], ['fundamentals', '🏛️', 'Fundamental & stock analysis'], ['mfs', '🧺', 'Mutual funds'], ['fds', '🏦', 'FDs'], ['holdings', '🗂️', 'All holdings'], ['reports', '📊', 'Reports'], ['analysis', '🧭', 'Analysis'], ['family', '👪', 'Family'], ['profiles', '🪪', 'Profiles'], ['docs', '📁', 'Documents'], ['downloads', '⬇️', 'Downloads'], ['reminders', '⏰', 'Reminders'], ['news', '📰', 'News'], ['import', '📥', 'Import'], ['apikeys', '🔑', 'API keys'], ['settings', '⚙️', 'Settings']];
+  var QUICK_TILES = [['market', '📡', 'Live market'], ['stocks', '📈', 'Stocks'], ['fundamentals', '🏛️', 'Fundamental & stock analysis'], ['mfs', '🧺', 'Mutual funds'], ['fds', '🏦', 'FDs'], ['sgbs', '🪙', 'SGBs'], ['bonds', '📜', 'Bonds'], ['holdings', '🗂️', 'All holdings'], ['reports', '📊', 'Reports'], ['analysis', '🧭', 'Analysis'], ['family', '👪', 'Family'], ['profiles', '🪪', 'Profiles'], ['docs', '📁', 'Documents'], ['downloads', '⬇️', 'Downloads'], ['reminders', '⏰', 'Reminders'], ['news', '📰', 'News'], ['import', '📥', 'Import'], ['apikeys', '🔑', 'API keys'], ['settings', '⚙️', 'Settings']];
   function quickTilesHtml() {
-    return '<div class="qtiles span2">' + QUICK_TILES.map(function (q) { return '<button type="button" class="qtile" data-qt="' + q[0] + '"><span class="qi">' + q[1] + '</span><span>' + esc(q[2]) + '</span></button>'; }).join('') + '</div>';
+    return '<div class="qtiles span2">' + QUICK_TILES.filter(function (q) { return debtTabShown(q[0]); }).map(function (q) { return '<button type="button" class="qtile" data-qt="' + q[0] + '"><span class="qi">' + q[1] + '</span><span>' + esc(q[2]) + '</span></button>'; }).join('') + '</div>';
   }
   // ---------------- bull & bear cover start-up splash (2.14.4) (markup in index.html so it paints before the app loads) ----------------
   function hideSplash(now, done) {
@@ -747,17 +756,17 @@
   function member(id) { return S.members.filter(function (m) { return m.id === id; })[0]; }
   function memberColor(id, i) { var m = member(id); return (m && m.color) || Charts.PALETTE[(i || 0) % Charts.PALETTE.length]; }
   function initials(n) { return String(n || '?').split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase(); }
-  var CLASS_COLOR = { stock: '#3d6bff', mf: '#00b894', fd: '#fdcb6e', ppf: '#e17055', epf: '#a685ff', nps: '#00cec9', gold: '#f1c40f', bond: '#636e72', realestate: '#fd79a8', crypto: '#ff9f43', other: '#95a5a6' };
-  var CLASS_ICON = { stock: '📈', mf: '🧺', fd: '🏦', ppf: '🛡️', epf: '🏢', nps: '👴', gold: '🪙', bond: '📜', realestate: '🏠', crypto: '₿', other: '💼' };
+  var CLASS_COLOR = { stock: '#3d6bff', mf: '#00b894', fd: '#fdcb6e', ppf: '#e17055', epf: '#a685ff', nps: '#00cec9', gold: '#f1c40f', sgb: '#d4a017', bond: '#636e72', realestate: '#fd79a8', crypto: '#ff9f43', other: '#95a5a6' };
+  var CLASS_ICON = { stock: '📈', mf: '🧺', fd: '🏦', ppf: '🛡️', epf: '🏢', nps: '👴', gold: '🪙', sgb: '🪙', bond: '📜', realestate: '🏠', crypto: '₿', other: '💼' };
 
   function updateHeader() {
-    var titles = { dashboard: APP_NAME, stocks: 'Stocks', fundamentals: 'Fundamental & stock analysis', mfs: 'Mutual funds', fds: 'Fixed deposits', holdings: 'Holdings', reports: 'Reports', news: 'News', import: 'Import', settings: 'Settings', family: 'Family', analysis: 'Analysis', profiles: 'Profiles', docs: 'Documents', apikeys: 'API keys & live data', themes: 'Theme', market: 'Live market', downloads: 'Downloads', reminders: 'Reminders' };
+    var titles = { dashboard: APP_NAME, stocks: 'Stocks', fundamentals: 'Fundamental & stock analysis', mfs: 'Mutual funds', fds: 'Fixed deposits', sgbs: 'Sovereign Gold Bonds', bonds: 'Bonds', holdings: 'Holdings', reports: 'Reports', news: 'News', import: 'Import', settings: 'Settings', family: 'Family', analysis: 'Analysis', profiles: 'Profiles', docs: 'Documents', apikeys: 'API keys & live data', themes: 'Theme', market: 'Live market', downloads: 'Downloads', reminders: 'Reminders' };
     $('#tbTitle').textContent = titles[tab] || APP_NAME;
     var tbs = $('#tbSub'); if (tbs) tbs.hidden = tab !== 'dashboard';
     document.body.classList.toggle('on-home', tab === 'dashboard');
     document.title = tab !== 'dashboard' && titles[tab] ? titles[tab] + ' · ' + APP_NAME : APP_NAME + ' · ' + APP_FAMILY;
     $('#memberChipLabel').textContent = (personFilter ? '👤 ' : (memberFilter ? '📁 ' : '')) + scopeName() + (clsApplies() ? ' · ' + viewClsLabel(clsFilter) : '');
-    $('#memberChip').style.display = (tab === 'dashboard' || tab === 'holdings' || tab === 'stocks' || tab === 'mfs' || tab === 'fds' || tab === 'reports' || tab === 'news' || tab === 'analysis') ? '' : 'none';
+    $('#memberChip').style.display = (tab === 'dashboard' || tab === 'holdings' || tab === 'stocks' || tab === 'mfs' || tab === 'fds' || tab === 'sgbs' || tab === 'bonds' || tab === 'reports' || tab === 'news' || tab === 'analysis') ? '' : 'none';
     var open = C.isMarketOpen();
     var ms = $('#mktStatus'); ms.textContent = open ? '● Market open' : 'Market closed'; ms.classList.toggle('open', open);
   }
@@ -793,6 +802,8 @@
     else if (tab === 'fundamentals') renderFundamentalAnalysis(main);
     else if (tab === 'mfs') renderMfs(main);
     else if (tab === 'fds') renderFds(main);
+    else if (tab === 'sgbs') renderDebt(main, 'sgb');
+    else if (tab === 'bonds') renderDebt(main, 'bond');
     else if (tab === 'reports') renderReports(main);
     else if (tab === 'news') renderNews(main);
     else if (tab === 'import') renderImport(main);
@@ -807,6 +818,8 @@
     else if (tab === 'reminders') renderReminders(main);
     else renderSettings(main);
     syncFab();
+    syncDebtNav();
+    debtMigNotice();
     if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
     var top = sheetStack[sheetStack.length - 1];
     if (top && top.refresh) top.refresh();
@@ -1014,7 +1027,7 @@
       h += '<div><small>Total P&amp;L</small><b>' + sgn(t.pnl, C.fmtShort) + '</b><small>' + C.fmtPct(t.pnlPct) + '</small></div>';
       h += '<div><small>' + dayWord() + '</small><b>' + sgn(t.dayChange, C.fmtShort) + '</b><small>' + C.fmtPct(t.dayChangePct) + '</small>' + (t.dayFlagged ? '<small class="day-flag" title="' + esc('Left out of the day change: ' + t.dayFlags.slice(0, 8).join(', ') + ' (move over ±' + C.DAY_PCT_MAX + '% for a stock or ±' + C.MF_DAY_PCT_MAX + '% for a fund: price data looks wrong)') + '">⚠ ' + t.dayFlagged + ' left out</small>' : '') + '</div></div>';
     }
-    (function () { var sp = classSplit(t), parts = [['stock', 'Stocks'], ['mf', 'MF'], ['fd', 'FD'], ['other', 'Other']].filter(function (k) { return Math.abs(sp[k[0]]) >= 1; }); if (parts.length > 1) h += '<div class="nw-split">' + parts.map(function (k) { return '<div><small>' + k[1] + '</small><b>' + C.fmtShort(sp[k[0]]) + '</b></div>'; }).join('') + '</div>'; })();
+    (function () { var sp = classSplit(t), parts = [['stock', 'Stocks'], ['mf', 'MF'], ['fd', 'FD'], ['sgb', 'SGB'], ['bond', 'Bonds'], ['other', 'Other']].filter(function (k) { return Math.abs(sp[k[0]]) >= 1; }); if (parts.length > 1) h += '<div class="nw-split">' + parts.map(function (k) { return '<div><small>' + k[1] + '</small><b>' + C.fmtShort(sp[k[0]]) + '</b></div>'; }).join('') + '</div>'; })();
     if (S.holdings.length) h += '<div class="ret-lbl">Returns · ' + esc(isScoped() ? scopeName() : 'whole family') + '</div>' + heroReturnsHtml(t.rows);
     h += '<div class="hero-status">' + priceStatusHtml(t) + '</div></div>';
     h += reminderCardHtml();
@@ -1997,7 +2010,7 @@
     holdView = S.settings.holdView === 'combined' ? 'combined' : 'list';
     var comb = holdView === 'combined';
     h += '<div class="seg hv-seg"><button type="button" data-hv="list" class="' + (comb ? '' : 'on') + '">☰ List</button><button type="button" data-hv="combined" class="' + (comb ? 'on' : '') + '">⧉ Combined by stock</button></div>';
-    var chips = comb ? [['all', 'All'], ['stock', 'Stocks'], ['mf', 'Mutual funds']] : [['all', 'All'], ['stock', 'Stocks'], ['mf', 'Mutual funds'], ['fd', 'FDs'], ['others', 'Others'], ['dead', '🗃 Unlisted/zero']];
+    var chips = comb ? [['all', 'All'], ['stock', 'Stocks'], ['mf', 'Mutual funds']] : [['all', 'All'], ['stock', 'Stocks'], ['mf', 'Mutual funds'], ['fd', 'FDs']].concat(['sgb', 'bond'].filter(function (k) { return debtShown(k); }).map(function (k) { return [k, k === 'sgb' ? 'SGBs' : 'Bonds']; })).concat([['others', 'Others'], ['dead', '🗃 Unlisted/zero']]);
     if (comb && holdFilter.cls !== 'all' && holdFilter.cls !== 'stock' && holdFilter.cls !== 'mf') holdFilter.cls = 'all';
     if (lock === 'stock') chips = [['all', 'All caps']].concat(['large', 'mid', 'small', 'micro', 'etf', 'none'].map(function (k) { return [k, C.CAP_LABEL[k].replace(' / index fund', '')]; }));
     else if (lock) chips = [];
@@ -2665,13 +2678,16 @@
   }
 
   // ---------------- add / edit forms ----------------
-  var OTHER_TYPES = [['ppf', 'PPF'], ['epf', 'EPF'], ['nps', 'NPS'], ['gold', 'Gold / SGB'], ['bond', 'Bonds'], ['realestate', 'Real estate'], ['crypto', 'Crypto'], ['other', 'Other']];
+  // 2.14.6: SGBs and bonds have their own forms ('Add SGB' / 'Add bond'); 'gold' is physical / digital gold, ETFs etc.
+  var OTHER_TYPES = [['ppf', 'PPF'], ['epf', 'EPF'], ['nps', 'NPS'], ['gold', 'Gold'], ['realestate', 'Real estate'], ['crypto', 'Crypto'], ['other', 'Other']];
   function chooseAddType() {
     picker('Add investment', [
       { label: '📈  Stock (NSE / BSE) – long or short', value: 'stock' },
       { label: '🧺  Mutual fund', value: 'mf' },
       { label: '🏦  Fixed deposit', value: 'fd' },
-      { label: '💼  PPF, EPF, NPS, gold, bonds, property, crypto…', value: 'other' }
+      { label: '🪙  Sovereign Gold Bond (SGB)', value: 'sgb' },
+      { label: '📜  Bond / NCD / G-sec / T-bill', value: 'bond' },
+      { label: '💼  PPF, EPF, NPS, gold, property, crypto…', value: 'other' }
     ], function (v) { openForm(v, null); });
   }
 
@@ -2690,6 +2706,8 @@
   // fopts (2.7.9): { isNew: true } opens a prefilled draft as a new holding (e.g. the renewed FD), { title }
   function openForm(type, h, fopts) {
     fopts = fopts || {};
+    if (h && C.isDebt(h)) type = h.subtype; // 2.14.6: an SGB / bond always opens its own form
+    if (type === 'sgb' || type === 'bond') return openDebtForm(type, h, fopts);
     var isNew = !h || !!fopts.isNew;
     h = h ? JSON.parse(JSON.stringify(h)) : { id: C.uid(), type: type, memberId: defaultFolderId(), source: 'Manual' };
     var prevFdStatus = h.fdStatus || '';
@@ -2743,7 +2761,7 @@
         x += '<div class="preview-box" id="f_prev"></div><br>';
       } else {
         x += fld('Type', '<select id="f_sub">' + OTHER_TYPES.map(function (o) { return '<option value="' + o[0] + '"' + (h.subtype === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>');
-        x += fld('Name / description', inp('f_name', h.name, 'text', 'placeholder="e.g. PPF – SBI, SGB 2023 Series II, Flat in Pune"'));
+        x += fld('Name / description', inp('f_name', h.name, 'text', 'placeholder="e.g. PPF – SBI, Gold coins, Flat in Pune"'));
         x += '<div class="grid2">' + fld('Invested (₹)', inp('f_inv', h.invested, 'number', 'inputmode="decimal" step="any"')) + fld('Current value (₹)', inp('f_cur', h.currentValue, 'number', 'inputmode="decimal" step="any"')) + '</div>';
         x += '<div class="grid2">' + fld('Date', inp('f_date', h.date, 'date')) + fld('Units / qty (optional)', inp('f_qty', h.qty, 'number', 'step="any"')) + '</div>';
         x += fld('Notes', inp('f_notes', h.notes));
@@ -3236,7 +3254,7 @@
         }).catch(function () { }).then(function () { return d._cands.length ? null : searchMore(d); });
       }
       function checkPrices(rows) {
-        rows = rows.filter(function (d) { return d.type === 'stock' && d._cands; });
+        rows = rows.filter(function (d) { return d.type === 'stock' && d._cands && !C.debtKind(d); });
         var syms = {}; rows.forEach(function (d) { if (d.ltp > 0) d._cands.slice(0, 6).forEach(function (c) { syms[c.yahoo] = 1; }); });
         var list = Object.keys(syms), batches = [], prices = {};
         for (var b = 0; b < list.length; b += 20) batches.push(list.slice(b, b + 20));
@@ -3252,18 +3270,20 @@
         });
       }
       function onlineBadge(d) {
+        var dk = d.type === 'stock' ? C.debtKind(d) : '';
+        if (dk) return '<small class="badge pos" title="Saved under ' + (dk === 'sgb' ? 'SGBs' : 'Bonds') + '">' + (dk === 'sgb' ? '🪙 SGB' : '📜 Bond') + '</small>';
         if (d.type !== 'stock' || !d.online) return '';
         if (d.online === 'ok') return '<small class="badge pos" title="' + esc(d.onlineName || '') + '">✓ listed share' + (d.onlinePrice ? ' · live ₹' + esc(C.fmtNum(d.onlinePrice, 2)) : '') + '</small>';
         if (d.online === 'name') return '<small class="badge" title="' + esc(d.onlineName || '') + '">found online</small>';
         if (d.online === 'price') return '<small class="badge neg">⚠ price does not match any listed share</small>';
         return '<small class="badge neg">⚠ not found online' + (d.verified ? ' (maybe delisted / suspended)' : ' — not a share?') + '</small>';
       }
-      function needsLookup(d) { return d.include && ((d.type === 'stock' && (!d.symbol || /\s/.test(d.symbol))) || (d.type === 'mf' && !d.schemeCode)); }
+      function needsLookup(d) { return d.include && ((d.type === 'stock' && !C.debtKind(d) && (!d.symbol || /\s/.test(d.symbol))) || (d.type === 'mf' && !d.schemeCode)); }
       function updateCount() { var b = $('#p_save', body); if (b) b.textContent = 'Review changes (' + drafts.filter(function (d) { return d.include; }).length + ' rows) ›'; }
       function remap() { drafts = C.tableToDrafts(res.table, res.headerIdx, res.mapping).map(function (d) { d.include = true; return d; }); draw(); }
       function resolveAll() {
         var btn = $('#p_resolve', body); btn.disabled = true; btn.textContent = 'Searching…';
-        var todo = drafts.filter(function (d) { return d.include && ((d.type === 'stock' && (!d.symbol || /\s/.test(d.symbol) || C.isIsin(d.symbol))) || (d.type === 'mf' && !d.schemeCode)); });
+        var todo = drafts.filter(function (d) { return d.include && ((d.type === 'stock' && !C.debtKind(d) && (!d.symbol || /\s/.test(d.symbol) || C.isIsin(d.symbol))) || (d.type === 'mf' && !d.schemeCode)); });
         pool(todo, 3, function (d) {
           if (d.type === 'mf' && d.msId && !d.schemeCode) {
             var hit = MFC.lookup(d.msId, mfMap());
@@ -3396,10 +3416,12 @@
       var pd = SET_DEST[r[0]];
       return '<button type="button" class="menu-row" data-set="' + r[0] + '"><span class="mr-ic">' + r[1] + '</span><span class="grow"><b>' + esc(r[2]) + '</b><small>' + esc(r[3]) + '</small></span>' + (pd ? pinHtml(pd) : '') + '<span class="muted">›</span></button>';
     }).join('') + '</div>';
+    x += debtSettingsHtml(); // 2.14.6: Show SGBs / Show Bonds
     x += '<div class="card hint">🔒 All portfolio data, profiles and documents are stored only in this browser on this device. Nothing is uploaded unless you turn on an account with Google Drive sync or Dropbox backup (both encrypted on this device first, into your own private app folder). API keys are encrypted here and sent only to the provider / relay you set for them.</div>';
     x += '<button class="btn danger block" id="wipe">Delete all data on this device</button>';
     el.innerHTML = x;
     bindPins(el);
+    bindDebtSettings(el);
     $$('[data-set]', el).forEach(function (b) {
       b.onclick = function () {
         var k = b.getAttribute('data-set');
@@ -3931,6 +3953,7 @@
     if (!(+d.qty > 0)) return false;
     if (d.type === 'mf') return !!(d.schemeCode || d.msId);
     var sym = C.cleanSymbol(d.symbol);
+    if (C.debtKind(d)) return (!!sym && !/\s/.test(sym)) || !!d.isin || !!d.name; // SGB / bond: no NSE symbol needed
     return !!sym && !/\s/.test(sym);
   }
   function draftToHolding(d, memberId, source) {
@@ -3945,8 +3968,11 @@
     var sym = C.cleanSymbol(d.symbol);
     var sh = { id: C.uid(), type: 'stock', memberId: memberId, symbol: sym, exchange: d.exchange || 'NSE', name: d.name || sym, isin: d.isin || '', qty: qty, avgPrice: +d.avgPrice || 0, buyDate: d.date || '', position: d.position === 'short' ? 'short' : 'long', source: source, lastPrice: +d.ltp || (d.value && qty ? +d.value / qty : 0) || 0, pledged: +d.pledged || 0 };
     if (d.notes) sh.notes = String(d.notes);
+    // 2.14.6: a demat SGB / bond row is saved under SGBs / Bonds (same fields; "Keep as stocks" moves it back)
+    var dk = C.debtKind(sh); if (dk && C.toDebt(sh, dk)) importDebtIds.push(sh.id);
     return sh;
   }
+  var importDebtIds = [];
   // groups: [{memberId, drafts}] ; source: label ; mode: 'sync' | 'add'
   function openSyncPreview(groups, source, mode, onDone) {
     var state = groups.map(function (g) {
@@ -3956,6 +3982,7 @@
       return { g: g, untagged: untagged, includeUntagged: untagged.length > 0 && !otherTagged.length, otherSources: otherTagged.map(function (h) { return h.source; }).filter(function (v, i, a) { return a.indexOf(v) === i; }) };
     });
     function compute(st) {
+      importDebtIds = [];
       var drafts = st.g.drafts.filter(function (d) { return +d.qty > 0; });
       if (mode === 'add') {
         return { added: drafts.filter(draftValid), updated: [], unchanged: [], removed: [], skipped: drafts.filter(function (d) { return !draftValid(d); }), types: {} };
@@ -4012,6 +4039,7 @@
         });
         mfReclassify(null, true);
         save();
+        var dIds = importDebtIds.splice(0); debtImportNotice(dIds);
         while (sheetStack.length) closeTop();
         toast((mode === 'sync' ? 'Synced: ' : 'Imported: ') + counts.a + ' added, ' + counts.u + ' updated' + (mode === 'sync' ? ', ' + counts.r + ' removed' : ''));
         if (onDone) onDone();
@@ -4056,7 +4084,8 @@
     var sn = $('#sideScopeName'); if (sn) sn.textContent = scopeName();
   }
   function navigationRoutes() {
-    return $$('#tabbar [data-tab]').map(function (b) {
+    syncDebtNav();
+    return $$('#tabbar [data-tab]').filter(function (b) { return !b.hidden; }).map(function (b) {
       return { tab: b.getAttribute('data-tab'), label: ($('span', b) || {}).textContent || b.getAttribute('data-tab'), icon: $('svg', b) ? $('svg', b).outerHTML : '' };
     });
   }
@@ -4172,7 +4201,7 @@
     if (orphH) x += '<button type="button" class="ds-org ds-warn" id="dsOrph">⚠ ' + orphH + ' holding' + (orphH > 1 ? 's' : '') + ' without a folder <b>Fix</b></button>';
     var orphan = S.members.filter(function (m) { return !person(m.personId); });
     if (orphan.length) x += '<div class="ds-sec"><div class="ds-sec-h">📁 No main name</div>' + orphan.map(function (m) { return '<div class="ds-prow"><button type="button" class="ds-row ds-subf" data-scope="f:' + esc(m.id) + '" data-cls="" data-lp="f:' + esc(m.id) + '"><span class="ds-n">' + esc(m.name) + '</span></button></div>'; }).join('') + '</div>';
-    x += '<div class="ds-label ds-label2">Asset type</div><div class="ds-chips ds-cls">' + VIEW_CLS.map(function (c) { return '<button type="button" class="ds-chip' + (clsFilter === c[0] ? ' on' : '') + '" data-vcls="' + c[0] + '">' + (c[0] ? c[1] : '🧩 All') + '</button>'; }).join('') + '</div>';
+    x += '<div class="ds-label ds-label2">Asset type</div><div class="ds-chips ds-cls">' + viewClsList().map(function (c) { return '<button type="button" class="ds-chip' + (clsFilter === c[0] ? ' on' : '') + '" data-vcls="' + c[0] + '">' + (c[0] ? c[1] : '🧩 All') + '</button>'; }).join('') + '</div>';
     box.innerHTML = x;
     var lpFired = false;
     $$('[data-scope]', box).forEach(function (b) {
@@ -4182,7 +4211,7 @@
         var sec = DS_SECS.filter(function (s) { return s[0] === c; })[0];
         clsFilter = c;
         if (!v) { clsFilter = ''; setScope('', ''); }
-        else if ((tab === 'stocks' || tab === 'mfs' || tab === 'fds') && sec && sec[3]) { memberFilter = v.indexOf('f:') === 0 ? v.slice(2) : ''; personFilter = v.indexOf('p:') === 0 ? v.slice(2) : ''; holdLimit = 150; if (tab !== sec[3]) setTab(sec[3]); else render(); renderDrawerScope(); }
+        else if (oneClassTab(tab) && sec && sec[3]) { memberFilter = v.indexOf('f:') === 0 ? v.slice(2) : ''; personFilter = v.indexOf('p:') === 0 ? v.slice(2) : ''; holdLimit = 150; if (tab !== sec[3]) setTab(sec[3]); else render(); renderDrawerScope(); }
         else applyScopeValue(v);
         if (drawerIsOverlay()) closeDrawer();
       };
@@ -4205,7 +4234,7 @@
     $('#dsNotTrading', box).onclick = function () { if (drawerIsOverlay()) closeDrawer(); openNotTrading(); };
     if ($('#dsOrph', box)) $('#dsOrph', box).onclick = function () { if (drawerIsOverlay()) closeDrawer(); openAccountsCheck(); };
     $$('[data-bare]', box).forEach(function (b) { b.onclick = function () { if (lpFired) { lpFired = false; return; } addSubFolderQuick(b.getAttribute('data-bare')); }; });
-    $$('[data-vcls]', box).forEach(function (b) { b.onclick = function () { var c = b.getAttribute('data-vcls'); if ((tab === 'stocks' || tab === 'mfs' || tab === 'fds') && c) { clsFilter = c; setTab('dashboard'); renderDrawerScope(); } else setClsFilter(c); if (drawerIsOverlay()) closeDrawer(); }; });
+    $$('[data-vcls]', box).forEach(function (b) { b.onclick = function () { var c = b.getAttribute('data-vcls'); if (oneClassTab(tab) && c) { clsFilter = c; setTab('dashboard'); renderDrawerScope(); } else setClsFilter(c); if (drawerIsOverlay()) closeDrawer(); }; });
   }
 
   // ---------------- 2.7: rename, sub-folders, move under a main name, organise ----------------
@@ -4393,7 +4422,7 @@
     });
     var orphan = S.members.filter(function (m) { return !person(m.personId); });
     orphan.forEach(function (m) { opts.push({ label: m.name, sub: 'No person', value: 'f:' + m.id, on: memberFilter === m.id }); });
-    if (tab !== 'stocks' && tab !== 'mfs' && tab !== 'fds') VIEW_CLS.forEach(function (c) { opts.push({ label: 'Asset type: ' + (c[0] ? viewClsLabel(c[0]) : 'All'), sub: c[0] ? 'Only ' + viewClsLabel(c[0]).toLowerCase() + ', combined with the person above' : 'Stocks, funds, FDs and the rest', value: 'c:' + c[0], on: clsFilter === c[0] }); });
+    if (!oneClassTab(tab)) viewClsList().forEach(function (c) { opts.push({ label: 'Asset type: ' + (c[0] ? viewClsLabel(c[0]) : 'All'), sub: c[0] ? 'Only ' + viewClsLabel(c[0]).toLowerCase() + ', combined with the person above' : 'Stocks, funds, FDs and the rest', value: 'c:' + c[0], on: clsFilter === c[0] }); });
     picker('Show portfolio of', opts, function (v) { if (String(v).indexOf('c:') === 0) setClsFilter(v.slice(2)); else applyScopeValue(v); });
   }
   var KINDS = [['demat', 'Demat / broking'], ['mf', 'Mutual funds'], ['fd', 'Fixed deposits'], ['other', 'Other (PPF, EPF, gold…)']];
@@ -5832,7 +5861,7 @@
   // 2.6: per-card asset-class chips (unset = follow the menu's Asset type filter)
   function cardCls(k) { var cc = S.settings.cardCls || {}; return cc[k] !== undefined && cc[k] !== null ? cc[k] : (clsApplies() ? clsFilter : ''); }
   function cardSummary(k, tDefault) { var c = cardCls(k), g = clsApplies() ? clsFilter : ''; return c === g ? tDefault : summarizeForRender(scopeOpts(c)); }
-  function clsChipsHtml(k) { var cur = cardCls(k); return '<div class="chips cls-chips" data-ccard="' + k + '">' + VIEW_CLS.map(function (c) { return '<button type="button" class="chip sm' + (cur === c[0] ? ' on' : '') + '" data-ccls="' + c[0] + '">' + (c[0] ? c[1] : '🧩 All') + '</button>'; }).join('') + '</div>'; }
+  function clsChipsHtml(k) { var cur = cardCls(k); return '<div class="chips cls-chips" data-ccard="' + k + '">' + viewClsList().map(function (c) { return '<button type="button" class="chip sm' + (cur === c[0] ? ' on' : '') + '" data-ccls="' + c[0] + '">' + (c[0] ? c[1] : '🧩 All') + '</button>'; }).join('') + '</div>'; }
   function clsTitle(k) { var c = cardCls(k); return c ? ' · ' + esc(viewClsLabel(c)) : ''; }
   function topHoldingItems(tt, aggPre) {
     var out = [], agg = aggPre || A.aggregateStocks(tt.rows, CACHE.quotes, CACHE.stats);
@@ -5863,7 +5892,7 @@
     } else if (dashAlloc === 'broker') {
       t.rows.forEach(function (r) { var m = member(r.memberId); add(m ? (m.broker || kindLabel(m.kind)) : 'Unassigned', r.value); });
     } else if (dashAlloc === 'equity') {
-      t.rows.forEach(function (r) { add(r.type === 'stock' ? 'Stocks' : r.type === 'mf' ? 'Mutual funds' : r.type === 'fd' ? 'Fixed deposits' : 'Other', r.value); });
+      t.rows.forEach(function (r) { add(r.type === 'stock' ? 'Stocks' : r.type === 'mf' ? 'Mutual funds' : r.type === 'fd' ? 'Fixed deposits' : r.cls === 'sgb' ? 'SGBs' : r.cls === 'bond' ? 'Bonds' : 'Other', r.value); });
     } else if (dashAlloc === 'mcap') {
       agg.forEach(function (a) { add(C.CAP_LABEL[capOfH({ symbol: a.symbol, isin: a.isin, name: a.name })], a.value); });
       var cm = {}; C.CAP_ORDER.forEach(function (k) { cm[C.CAP_LABEL[k]] = C.CAP_COLOR[k]; });
@@ -5987,15 +6016,15 @@
   }
   // v2.7.8: split of net worth by asset class (stocks / mutual funds / FDs / other: PPF, EPF, NPS, gold, bonds...)
   function classSplit(t) {
-    var o = { stock: 0, mf: 0, fd: 0, other: 0 };
-    (t.rows || []).forEach(function (r) { var k = r.type === 'stock' || r.type === 'mf' || r.type === 'fd' ? r.type : 'other'; o[k] += r.value || 0; });
+    var o = { stock: 0, mf: 0, fd: 0, sgb: 0, bond: 0, other: 0 };
+    (t.rows || []).forEach(function (r) { o[C.viewClass(r.h)] += r.value || 0; }); // 2.14.6: SGBs / bonds have their own share
     return o;
   }
   function personReturnsCardHtml() {
     var ps = (S.persons || []).filter(function (p) { return personFolders(p.id).length; });
     var all = summarizeForRender({}), R0 = returnsSet(all.rows), A0 = classSplit(all);
     var showOther = Math.abs(A0.other) >= 1;
-    var cols = ['stock', 'mf', 'fd'].concat(showOther ? ['other'] : []);
+    var cols = ['stock', 'mf', 'fd'].concat(['sgb', 'bond'].filter(function (k) { return Math.abs(A0[k]) >= 1; })).concat(showOther ? ['other'] : []);
     var splitTds = function (sp, bold) { return cols.map(function (k) { var v = sp[k]; return '<td class="num">' + (Math.abs(v) >= 1 ? (bold ? '<b>' + C.fmtShort(v) + '</b>' : C.fmtShort(v)) : '<span class="muted">—</span>') + '</td>'; }).join(''); };
     var retTds = function (R) { return ['ytd', 'qtd'].map(function (k) { return '<td class="num ' + cls(R[k].pct) + '" style="' + heatBg(R[k].pct, 15) + '">' + (isFinite(R[k].pct) ? C.fmtPct(R[k].pct) : '—') + '</td>'; }).join('') + '<td class="num ' + cls(R.yr.pct) + '">' + (isFinite(R.yr.pct) ? C.fmtPct(R.yr.pct) : '—') + '<small>' + esc(R.yr.label) + '</small></td>'; };
     var rowsH = '<tr class="fam-row"><td><b>👪 Whole family</b></td><td class="num"><b>' + C.fmtShort(all.value) + '</b></td><td class="num ' + cls(all.dayChange) + '">' + sgn(all.dayChange, C.fmtShort) + '</td><td class="num ' + cls(all.pnl) + '">' + sgn(all.pnl, C.fmtShort) + ' (' + C.fmtPct(all.pnlPct) + ')</td>' + splitTds(A0, true) + retTds(R0) + '</tr>';
@@ -6012,9 +6041,9 @@
       if (Math.abs(lt.value) >= 1) rowsH += '<tr><td><i class="dot" style="background:#999"></i>Not under a name <small>' + loose.length + ' holding' + (loose.length > 1 ? 's' : '') + ' · Menu › Check accounts</small></td><td class="num">' + C.fmtShort(lt.value) + '</td><td class="num ' + cls(lt.dayChange) + '">' + sgn(lt.dayChange, C.fmtShort) + '</td><td class="num ' + cls(lt.pnl) + '">' + sgn(lt.pnl, C.fmtShort) + ' (' + C.fmtPct(lt.invested ? lt.pnl / lt.invested * 100 : 0) + ')</td>' + splitTds(classSplit(lt)) + retTds(returnsSet(loose)) + '</tr>';
     }
     var ref = A.periodRefs();
-    var head = '<th>Person</th><th class="num">Total amount</th><th class="num">Today\'s profit</th><th class="num">Total profit</th><th class="num">Stocks</th><th class="num">MF</th><th class="num">FD</th>' + (showOther ? '<th class="num">Other</th>' : '') + '<th class="num">This year</th><th class="num">Q' + ref.quarter + '</th><th class="num">Yearly</th>';
+    var head = '<th>Person</th><th class="num">Total amount</th><th class="num">Today\'s profit</th><th class="num">Total profit</th><th class="num">Stocks</th><th class="num">MF</th><th class="num">FD</th>' + (cols.indexOf('sgb') >= 0 ? '<th class="num">SGB</th>' : '') + (cols.indexOf('bond') >= 0 ? '<th class="num">Bonds</th>' : '') + (showOther ? '<th class="num">Other</th>' : '') + '<th class="num">This year</th><th class="num">Q' + ref.quarter + '</th><th class="num">Yearly</th>';
     return '<div class="card span2"><h3>Net worth &amp; returns <span class="muted small">family and each person</span></h3><div class="tbl-wrap"><table class="tbl ret-tbl"><thead><tr>' + head + '</tr></thead><tbody>' + rowsH + '</tbody></table></div>' +
-      '<p class="hint">Net worth = Stocks + MF + FD' + (showOther ? ' + Other (PPF, EPF, NPS, gold, bonds, property…)' : '') + '. FDs count at today\'s value with interest accrued so far. This year = since 1 Jan ' + ref.year + ', this quarter = since the start of Q' + ref.quarter + ' (calendar). Start values: stock month-end closes, fund NAVs and FD accrual on that day; holdings bought later start at cost; PPF / EPF and other assets without history are left out. Yearly = XIRR when buy dates exist, else CAGR / simple return.</p></div>';
+      '<p class="hint">Net worth = Stocks + MF + FD' + (cols.indexOf('sgb') >= 0 ? ' + SGB' : '') + (cols.indexOf('bond') >= 0 ? ' + Bonds' : '') + (showOther ? ' + Other (PPF, EPF, NPS, gold, bonds, property…)' : '') + '. FDs count at today\'s value with interest accrued so far. This year = since 1 Jan ' + ref.year + ', this quarter = since the start of Q' + ref.quarter + ' (calendar). Start values: stock month-end closes, fund NAVs and FD accrual on that day; holdings bought later start at cost; PPF / EPF and other assets without history are left out. Yearly = XIRR when buy dates exist, else CAGR / simple return.</p></div>';
   }
 
   // ---------------- heatmaps: whole family / one person, green = gain, red = loss ----------------
@@ -6534,6 +6563,226 @@
       };
     });
   }
+  // ======================= 2.14.6: Sovereign Gold Bonds (SGBs) and bonds =======================
+  // Own classes (C.viewClass 'sgb' / 'bond'), own screens (tabs 'sgbs' / 'bonds'), own forms. A screen / tile shows
+  // automatically when the portfolio holds one; otherwise only after ticking Settings > Show SGBs / Show Bonds.
+  // "Add SGB" / "Add bond" are always in the + menus. Matured ones stay in net worth until marked Redeemed.
+  var DEBT = { sgb: { tab: 'sgbs', icon: '🪙', one: 'SGB', many: 'SGBs', long: 'Sovereign Gold Bonds', set: 'showSgb' }, bond: { tab: 'bonds', icon: '📜', one: 'bond', many: 'Bonds', long: 'Bonds', set: 'showBond' } };
+  var debtShowRedeemed = { sgb: false, bond: false };
+  function debtHeld(kind) { return C.hasDebt(S, kind); }
+  function debtShown(kind) { return !!S && !!S.settings && (debtHeld(kind) || !!S.settings[DEBT[kind].set]); }
+  function debtTabShown(t) { return t === 'sgbs' ? debtShown('sgb') : (t === 'bonds' ? debtShown('bond') : true); }
+  // drawer menu entries; the rail is rebuilt when they change
+  function syncDebtNav() {
+    var ch = false;
+    $$('#tabbar [data-tab="sgbs"], #tabbar [data-tab="bonds"]').forEach(function (b) { var hid = !debtTabShown(b.getAttribute('data-tab')); if (b.hidden !== hid) { b.hidden = hid; ch = true; } });
+    if (ch) { var rail = $('#navRail'); if (rail) { rail.innerHTML = ''; if (!rail.hidden) applyMenuLayout(); } }
+  }
+  function debtSymbols() {
+    var set = {};
+    S.holdings.forEach(function (h) { if (C.isDebt(h) && h.symbol && !C.debtRedeemed(h)) set[C.yahooSymbol(h.symbol, h.exchange)] = 1; });
+    return Object.keys(set);
+  }
+  function toastAction(msg, label, fn, ms) {
+    var t = $('#toast'); t.innerHTML = '<span>' + esc(msg) + '</span> <button type="button" class="toast-undo">' + esc(label) + '</button>';
+    t.classList.add('show', 'has-btn');
+    clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('show', 'has-btn'); }, ms || 10000);
+    $('.toast-undo', t).onclick = function () { clearTimeout(t._h); t.classList.remove('show', 'has-btn'); fn(); };
+  }
+  function debtMovedText(moved) {
+    var n = { sgb: 0, bond: 0 }; moved.forEach(function (x) { n[x.kind]++; });
+    return [n.sgb ? n.sgb + ' SGB' + (n.sgb === 1 ? '' : 's') : '', n.bond ? n.bond + ' bond' + (n.bond === 1 ? '' : 's') : ''].filter(Boolean).join(' and ');
+  }
+  function undoDebtMoves(ids) {
+    var n = 0; S.holdings.forEach(function (h) { if (ids.indexOf(h.id) >= 0 && C.undoDebt(h)) n++; });
+    if (S.settings.debt2146) S.settings.debt2146.undone = (S.settings.debt2146.undone || 0) + n;
+    save(); render(true); toast(n ? n + ' moved back' : 'Nothing to move back');
+  }
+  // one-time notice for the 2.14.6 move (C.migrate sets pending); shown once the app is unlocked and the cover is gone
+  function debtMigNotice() {
+    var mg = S.settings.debt2146;
+    if (!mg || !mg.pending || appLocked || document.querySelector('#splash:not(.out)')) return;
+    mg.pending = 0; save();
+    var moved = (mg.moved || []).filter(function (x) { return S.holdings.some(function (h) { return h.id === x.id && C.isDebt(h); }); });
+    if (!moved.length) return;
+    setTimeout(function () { toastAction(debtMovedText(moved) + ' found in your holdings: now under SGBs / Bonds (nothing deleted)', 'Undo', function () { undoDebtMoves(moved.map(function (x) { return x.id; })); }, 12000); }, 600);
+  }
+  // after an import: SGB / bond rows that came in as stocks (C.toDebt in draftToHolding)
+  function debtImportNotice(ids) {
+    if (!ids.length) return;
+    var moved = S.holdings.filter(function (h) { return ids.indexOf(h.id) >= 0 && C.isDebt(h); }).map(function (h) { return { id: h.id, kind: h.subtype }; });
+    if (moved.length) setTimeout(function () { toastAction(debtMovedText(moved) + ' imported under SGBs / Bonds', 'Keep as stocks', function () { undoDebtMoves(moved.map(function (x) { return x.id; })); }); }, 2600);
+  }
+  function setDebtStatus(id, st) {
+    var h = S.holdings.filter(function (x) { return x.id === id && C.isDebt(x); })[0]; if (!h) return;
+    var nm = h.name || h.series || h.symbol || DEBT[h.subtype].one;
+    doChange((st ? 'Redeem ' : 'Reopen ') + nm, function () {
+      if (st) { h.debtStatus = 'redeemed'; var md = C.isSgb(h) ? C.sgbMaturityDate(h) : C.parseDate(h.maturityDate); h.closedDate = h.closedDate || (md && md <= new Date() ? isoDay(md) : C.isoDate(new Date())); }
+      else { delete h.debtStatus; delete h.closedDate; }
+    }, st ? nm + ' marked redeemed · out of net worth' : nm + ' is active again');
+  }
+  function debtPriceTag(r) {
+    var s = r.m.priceSource;
+    if (r.m.legacy) return ' <span class="badge" title="Entered as a total value">YOUR VALUE</span>';
+    if (s === 'face') return ' <span class="badge" title="No market price: valued at face value">FACE VALUE</span>';
+    if (s === 'cost') return ' <span class="badge warn" title="No price loaded: valued at ' + (r.cls === 'sgb' ? 'issue / buy' : 'purchase') + ' price">AT COST</span>';
+    if (s === 'live' || s === 'stale') return ' ' + srcTag(CACHE.quotes[C.yahooSymbol(r.h.symbol, r.h.exchange)]) + priceTag(s);
+    return priceTag(s);
+  }
+  function renderDebt(el, kind) {
+    var D = DEBT[kind], sg = kind === 'sgb';
+    var t = C.summarize(S, ctx(), Object.assign(scopeOpts(), { includeClosed: true }));
+    var all0 = t.rows.filter(function (r) { return r.cls === kind; });
+    var closed = all0.filter(function (r) { return C.debtRedeemed(r.h); }), all = all0.filter(function (r) { return !C.debtRedeemed(r.h); });
+    var matured = all.filter(function (r) { return r.m.matured; });
+    var inv = 0, val = 0, inc = 0, perYear = 0, units = 0, nextR = null;
+    all.forEach(function (r) {
+      inv += r.invested; val += r.value; units += +r.h.qty || 0;
+      var i = sg ? r.m.sgb : r.m.bond;
+      if (i) { inc += sg ? i.paid : i.accrued; perYear += i.perYear || 0; if (i.next && (!nextR || i.next < (sg ? nextR.m.sgb : nextR.m.bond).next)) nextR = r; }
+    });
+    var ni = nextR ? (sg ? nextR.m.sgb : nextR.m.bond) : null;
+    var x = '<div class="dgrid">';
+    x += '<div class="kpis span2 asset-kpis"><div class="kpi k1"><small>' + D.many + ' in net worth</small><b>' + all.length + '</b><span>' + (matured.length ? matured.length + ' matured – not redeemed' : (sg ? C.fmtNum(units, 3) + ' g of gold' : esc(scopeName()))) + '</span></div>' +
+      '<div class="kpi k2"><small>Invested</small><b>' + C.fmtShort(inv) + '</b><span>' + (sg ? 'issue / buy price' : 'purchase price') + '</span></div>' +
+      '<div class="kpi k3"><small>Value today</small><b>' + C.fmtShort(val) + '</b><span class="' + cls(val - inv) + '">' + sgn(val - inv, C.fmtShort) + ' ' + C.fmtPct(inv ? (val - inv) / inv * 100 : 0) + '</span></div>' +
+      '<div class="kpi k4"><small>' + (sg ? 'Interest received so far' : 'Accrued coupon') + '</small><b>' + C.fmtShort(inc) + '</b><span>' + C.fmtShort(perYear) + ' a year' + (ni ? ' · next ' + C.fmtDate(ni.next) : '') + '</span></div></div>';
+    x += '<div class="card span2"><div class="row between wrap gap"><h3 style="margin:0">' + esc(D.long) + ' <span class="muted small">' + (sg ? '2.5% a year on the issue price, paid half-yearly · matures 8 years after issue' : 'coupon, accrued interest and maturity') + '</span></h3><div class="row gap"><button class="btn sm" data-act="adddebt">+ Add ' + D.one + '</button></div></div>';
+    if (!all0.length) x += '<div class="empty"><div class="em">' + D.icon + '</div>No ' + D.many + ' yet. ' + (sg ? 'Add a Sovereign Gold Bond with its series, grams, issue price and issue date: interest earned, the next payout and today’s value (live NSE price when the SGB symbol is known, e.g. SGBFEB32IV) are worked out.' : 'Add a bond, NCD, G-sec or T-bill with face value, quantity, coupon and maturity date: accrued coupon, next coupon and value (live price for listed bonds, else your price, else face value) are worked out.') + ' SGBs and bonds in an imported demat statement are recognised automatically.</div>';
+    var list = matured.concat(all.filter(function (r) { return !r.m.matured; }).sort(function (a, b) { return b.value - a.value; }));
+    function card(r) {
+      var h = r.h, i = (sg ? r.m.sgb : r.m.bond) || {}, red = C.debtRedeemed(h), md = i.maturityDate, start = sg ? i.issueDate : C.parseDate(h.issueDate);
+      var prog = start && md && md > start ? Math.max(0, Math.min(100, (Date.now() - start) / (md - start) * 100)) : 0;
+      var kv = sg ? [['Grams', r.m.legacy ? '—' : C.fmtNum(h.qty, 4)], ['Issue price / g', +h.issuePrice > 0 ? C.fmtINR(+h.issuePrice) : '—'], ['Price / g', r.m.legacy ? '—' : (isFinite(r.m.price) ? C.fmtINR(r.m.price) : '—')], ['Value today', C.fmtINR(r.value, 0)], ['Gain', '<span class="' + cls(r.pnl) + '">' + sgn(r.pnl, function (v) { return C.fmtINR(v, 0); }) + '</span>'], ['Interest so far', '<span class="gain">' + C.fmtINR(i.paid || 0, 0) + '</span>' + (i.paidCount ? '<small>' + i.paidCount + ' payouts</small>' : '')]]
+        : [['Quantity', r.m.legacy ? '—' : C.fmtNum(h.qty, 4)], ['Face value', +h.faceValue > 0 ? C.fmtINR(+h.faceValue) : '—'], ['Price', r.m.legacy ? '—' : (isFinite(r.m.price) ? C.fmtINR(r.m.price) : '—')], ['Value today', C.fmtINR(r.value, 0)], ['Gain', '<span class="' + cls(r.pnl) + '">' + sgn(r.pnl, function (v) { return C.fmtINR(v, 0); }) + '</span>'], ['Accrued coupon', '<span class="gain">' + C.fmtINR(i.accrued || 0, 0) + '</span>']];
+      var miss = [];
+      if (sg) { if (!h.issueDate) miss.push('issue date'); if (!(+h.issuePrice > 0)) miss.push('issue price'); }
+      else { if (!h.maturityDate) miss.push('maturity date'); if (!(+h.coupon > 0) && h.couponFreq !== 'none') miss.push('coupon %'); if (!(+h.faceValue > 0)) miss.push('face value'); }
+      if (r.m.legacy) miss.unshift(sg ? 'grams' : 'quantity');
+      return '<div class="fd-card' + (r.m.matured ? ' matured' : '') + (red ? ' closed' : '') + '" data-id="' + esc(r.id) + '"><div class="row between"><div><b>' + esc(r.name) + '</b>' + debtPriceTag(r) + (red ? ' <span class="badge">REDEEMED</span>' : (r.m.matured ? ' <span class="badge warn fd-unred">MATURED</span> <small class="muted">not redeemed</small>' : '')) + '<div class="li-sub">' + esc(r.member) + (h.symbol ? ' · ' + esc(C.cleanSymbol(h.symbol)) : '') + (h.isin ? ' · ' + esc(h.isin) : '') + '</div></div><div class="fd-rate">' + (sg ? (i.rate || 0).toFixed(2) + '%' : (+h.coupon > 0 ? (+h.coupon).toFixed(2) + '%' : '—')) + '<small>' + (sg ? 'half-yearly' : esc(C.couponText(h.couponFreq))) + '</small></div></div>' +
+        '<div class="fd-kv">' + kv.map(function (k) { return '<div><small>' + k[0] + '</small><b>' + k[1] + '</b></div>'; }).join('') + '</div>' +
+        (i.next ? '<div class="small mt">Next ' + (sg ? 'interest' : 'coupon') + ': <b>' + C.fmtINR(i.nextAmount, 0) + '</b> on ' + C.fmtDate(i.next) + (sg && h.datesEstimated ? ' <span class="muted">(dates estimated from the series name – edit for exact)</span>' : '') + '</div>' : '') +
+        (md ? '<div class="fd-prog"><i style="width:' + prog.toFixed(1) + '%"></i></div><div class="row between small muted"><span>' + (start ? C.fmtDate(start) : '—') + '</span><span>' + (r.m.matured ? 'matured' : Math.max(0, Math.ceil((md - Date.now()) / 86400000)) + ' days left') + '</span><span>' + C.fmtDate(md) + '</span></div>' : '') +
+        (miss.length ? '<div class="warn-t small mt">Add ' + esc(miss.join(', ')) + ' to calculate.</div>' : '') +
+        (red ? '<div class="row wrap gap mt fd-acts"><span class="small muted grow">Redeemed' + (h.closedDate ? ' on ' + C.fmtDate(h.closedDate) : '') + ' · not in net worth</span><button type="button" class="btn sm ghost" data-dbact="reopen" data-did="' + esc(r.id) + '">Mark active</button></div>'
+          : (r.m.matured ? '<div class="fd-ask mt"><b>Matured on ' + C.fmtDate(md) + '</b><div class="small muted">Still counted in net worth' + (sg ? ' at the last price' : ' at face value') + ' until you mark it redeemed. It is never closed automatically.</div><div class="row wrap gap mt"><button type="button" class="btn sm" data-dbact="redeem" data-did="' + esc(r.id) + '">Mark redeemed</button></div></div>' : '')) + '</div>';
+    }
+    if (list.length) x += '<div class="fd-grid mt">' + list.map(card).join('') + '</div>';
+    if (matured.length) x += '<p class="hint mt">' + matured.length + ' matured ' + (matured.length === 1 ? D.one + ' is' : D.many + ' are') + ' still counted in net worth until you tap <i>Mark redeemed</i>.</p>';
+    if (closed.length) {
+      x += ' <button class="btn ghost sm mt" data-act="debtclosed">' + (debtShowRedeemed[kind] ? 'Hide' : 'Show') + ' redeemed (' + closed.length + ')</button>';
+      if (debtShowRedeemed[kind]) x += '<div class="section-title" style="margin:14px 0 6px">Redeemed <span class="muted small">' + closed.length + ' · not counted in net worth</span></div><div class="fd-grid">' + closed.map(card).join('') + '</div>';
+    }
+    x += '</div>';
+    if (all.length > 1) {
+      var byY = {}; all.forEach(function (r) { var i = sg ? r.m.sgb : r.m.bond, md = i && i.maturityDate; if (md) { var y = md.getUTCFullYear(); byY[y] = (byY[y] || 0) + r.value; } });
+      if (Object.keys(byY).length) x += '<div class="card"><h3>Maturity ladder <span class="muted small">value by year of maturity</span></h3>' + barsHtml(Object.keys(byY).sort().map(function (y) { return { label: y, value: byY[y], color: 'var(--accent)' }; })) + '</div>';
+    }
+    x += '</div><p class="hint">' + (sg ? 'Value = grams × live NSE / BSE price of the SGB (when its symbol is known and a price loads), else your price per gram, else the issue / buy price. Interest = grams × issue price × 2.5% ÷ 2 every six months from the issue date (only payouts after your buy date count). The redemption value at maturity is set by RBI from the gold price.' : 'Value = quantity × live price for an exchange-listed bond (when a price loads), else your price, else face value; a matured bond counts at face value until marked redeemed. Accrued coupon = coupon since the last coupon date, with coupon dates counted back from the maturity date.') + ' Today’s change follows the same checks as stocks (only a fresh exchange price with a real previous close).</p>';
+    el.innerHTML = x;
+    $$('[data-id]', el).forEach(function (n) { n.onclick = function () { openHolding(n.getAttribute('data-id')); }; });
+    $$('[data-act="adddebt"]', el).forEach(function (n) { n.onclick = function () { openDebtForm(kind, null); }; });
+    $$('[data-act="debtclosed"]', el).forEach(function (n) { n.onclick = function () { debtShowRedeemed[kind] = !debtShowRedeemed[kind]; render(true); }; });
+    $$('[data-dbact]', el).forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); e.preventDefault(); setDebtStatus(b.getAttribute('data-did'), b.getAttribute('data-dbact') === 'redeem' ? 'redeemed' : ''); }; });
+  }
+  function debtNum(v) { return v === '' || v === undefined || v === null ? '' : +v; }
+  function openDebtForm(kind, h0, fopts) {
+    fopts = fopts || {};
+    var sg = kind === 'sgb', D = DEBT[kind], isNew = !h0 || !!fopts.isNew;
+    var h = h0 ? JSON.parse(JSON.stringify(h0)) : { id: C.uid(), type: 'other', subtype: kind, memberId: defaultFolderId(), source: 'Manual' };
+    if (sg && (h.rate === undefined || h.rate === '')) h.rate = C.SGB_RATE;
+    if (!sg && isNew && !h.couponFreq) h.couponFreq = 'yearly';
+    var legacy = !isNew && !(+h.qty > 0) && (+h.invested > 0 || h.currentValue !== undefined && h.currentValue !== '');
+    openSheet(fopts.title || ((isNew ? 'Add ' : 'Edit ') + (sg ? 'Sovereign Gold Bond' : 'bond')), function (body) {
+      var x = fld('Folder (person · account)', '<select id="f_member">' + memberOptions(h.memberId) + '</select>');
+      if (sg) {
+        x += fld('Series', inp('f_name', h.name || h.series, 'text', 'placeholder="e.g. SGB 2023-24 Series IV"'));
+        x += '<div class="grid2">' + fld('NSE / BSE symbol (optional)', inp('f_symbol', h.symbol, 'text', 'autocapitalize="characters" placeholder="e.g. SGBFEB32IV"')) + fld('Exchange', '<select id="f_exch"><option' + (h.exchange !== 'BSE' ? ' selected' : '') + '>NSE</option><option' + (h.exchange === 'BSE' ? ' selected' : '') + '>BSE</option></select>') + '</div>';
+        x += '<div class="grid2">' + fld('Units (grams)', inp('f_qty', h.qty, 'number', 'inputmode="decimal" step="any"')) + fld('Issue price per gram (₹)', inp('f_ip', h.issuePrice, 'number', 'inputmode="decimal" step="any"')) + '</div>';
+        x += '<div class="grid2">' + fld('Issue date', inp('f_issue', h.issueDate, 'date')) + fld('Maturity date (issue + 8 years)', inp('f_mat', h.maturityDate, 'date')) + '</div>';
+        x += '<div class="grid2">' + fld('Interest (% a year)', inp('f_rate', h.rate, 'number', 'inputmode="decimal" step="any"')) + fld('Bought on (if later, on the exchange)', inp('f_buy', h.buyDate, 'date')) + '</div>';
+        x += '<div class="grid2">' + fld('Buy price per gram (₹, if not the issue price)', inp('f_avg', +h.avgPrice > 0 && +h.avgPrice !== +h.issuePrice ? h.avgPrice : '', 'number', 'inputmode="decimal" step="any" placeholder="= issue price"')) + fld('Your price per gram (₹, when no live price)', inp('f_mp', h.manualPrice, 'number', 'inputmode="decimal" step="any" placeholder="optional"')) + '</div>';
+      } else {
+        x += fld('Bond / NCD name', inp('f_name', h.name, 'text', 'placeholder="e.g. 8.30% REC Tax-free Bonds 2027, 7.26% GOI 2033"'));
+        x += '<div class="grid2">' + fld('ISIN (optional)', inp('f_isin', h.isin, 'text', 'autocapitalize="characters" placeholder="e.g. INE020B07HN8"')) + fld('NSE / BSE symbol (optional)', inp('f_symbol', h.symbol, 'text', 'autocapitalize="characters" placeholder="listed bonds only"')) + '</div>';
+        x += '<div class="grid2">' + fld('Exchange', '<select id="f_exch"><option' + (h.exchange !== 'BSE' ? ' selected' : '') + '>NSE</option><option' + (h.exchange === 'BSE' ? ' selected' : '') + '>BSE</option></select>') + fld('Face value per unit (₹)', inp('f_face', h.faceValue, 'number', 'inputmode="decimal" step="any" placeholder="e.g. 1000"')) + '</div>';
+        x += '<div class="grid2">' + fld('Quantity (units)', inp('f_qty', h.qty, 'number', 'inputmode="decimal" step="any"')) + fld('Purchase price per unit (₹)', inp('f_avg', h.avgPrice, 'number', 'inputmode="decimal" step="any" placeholder="= face value"')) + '</div>';
+        x += '<div class="grid2">' + fld('Coupon (% a year)', inp('f_cpn', h.coupon, 'number', 'inputmode="decimal" step="any"')) + fld('Coupon paid', '<select id="f_freq">' + [['yearly', 'Yearly'], ['half-yearly', 'Half-yearly'], ['quarterly', 'Quarterly'], ['monthly', 'Monthly'], ['none', 'Cumulative / zero coupon']].map(function (o) { return '<option value="' + o[0] + '"' + ((h.couponFreq || 'yearly') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>') + '</div>';
+        x += '<div class="grid2">' + fld('Maturity date', inp('f_mat', h.maturityDate, 'date')) + fld('Allotment / buy date (optional)', inp('f_issue', h.issueDate || h.buyDate, 'date')) + '</div>';
+        x += fld('Your price per unit (₹, when no live price)', inp('f_mp', h.manualPrice, 'number', 'inputmode="decimal" step="any" placeholder="optional · else face value"'));
+      }
+      x += '<details class="card soft"' + (legacy ? ' open' : '') + '><summary><b>Only totals (no ' + (sg ? 'grams' : 'quantity') + ')</b></summary><div class="hint">Used only when ' + (sg ? 'grams are' : 'quantity is') + ' blank, as before 2.14.6.</div><div class="grid2">' + fld('Invested (₹)', inp('f_inv', legacy ? h.invested : '', 'number', 'inputmode="decimal" step="any"')) + fld('Current value (₹)', inp('f_cur', legacy ? h.currentValue : '', 'number', 'inputmode="decimal" step="any"')) + '</div></details>';
+      if (!isNew) x += '<div class="grid2">' + fld('Status', '<select id="f_dst"><option value=""' + (C.debtRedeemed(h) ? '' : ' selected') + '>Active (matured ones stay active until redeemed)</option><option value="redeemed"' + (C.debtRedeemed(h) ? ' selected' : '') + '>Redeemed (paid out)</option></select>') + fld('Redeemed on', inp('f_cdate', h.closedDate || '', 'date')) + '</div>';
+      x += fld('Notes', inp('f_notes', h.notes));
+      x += '<div class="preview-box" id="f_prev"></div><br>';
+      x += '<button class="btn block" id="f_save">' + (isNew ? 'Add' : 'Save changes') + '</button>';
+      if (!isNew && h.debtFrom) x += '<br><button class="btn ghost block" id="f_back" type="button">Move back to ' + (h.debtFrom.type === 'stock' ? 'stocks' : 'Other › ' + esc(C.CLASS_LABEL[h.debtFrom.subtype] || 'Other')) + '</button>';
+      if (!isNew) x += '<br><br><button class="btn danger block" id="f_del">Delete</button>';
+      body.innerHTML = x;
+      var g = function (id) { var e = $('#' + id, body); return e ? e.value.trim() : ''; };
+      var matAuto = sg && !h.maturityDate;
+      function read(o) {
+        o.memberId = g('f_member') || o.memberId; o.name = g('f_name'); o.symbol = C.cleanSymbol(g('f_symbol')); o.exchange = g('f_exch') || 'NSE';
+        o.qty = debtNum(g('f_qty')); o.manualPrice = debtNum(g('f_mp')); o.notes = g('f_notes');
+        if (sg) {
+          o.series = o.name; o.issuePrice = debtNum(g('f_ip')); o.issueDate = g('f_issue'); o.maturityDate = g('f_mat'); o.rate = g('f_rate') === '' ? C.SGB_RATE : +g('f_rate'); o.buyDate = g('f_buy');
+          o.avgPrice = debtNum(g('f_avg')) || o.issuePrice;
+        } else {
+          o.isin = g('f_isin').toUpperCase(); o.faceValue = debtNum(g('f_face')); o.avgPrice = debtNum(g('f_avg')) || o.faceValue; o.coupon = debtNum(g('f_cpn')); o.couponFreq = g('f_freq') || 'yearly'; o.maturityDate = g('f_mat'); o.issueDate = g('f_issue');
+        }
+        if (!(+o.qty > 0)) { o.invested = +g('f_inv') || 0; o.currentValue = g('f_cur') === '' ? '' : +g('f_cur'); }
+        return o;
+      }
+      function preview() {
+        var p = $('#f_prev', body); if (!p) return;
+        var o = read(JSON.parse(JSON.stringify(h))), r = C.holdingRow(o, { quotes: CACHE.quotes, members: S.members });
+        var i = (sg ? r.m.sgb : r.m.bond) || {};
+        if (!(+o.qty > 0) && !(+o.invested > 0)) { p.innerHTML = 'Enter ' + (sg ? 'grams and the issue price' : 'quantity and face value') + ' to see the value' + (sg ? ', interest and next payout.' : ', accrued coupon and maturity.'); return; }
+        p.innerHTML = '<div class="fd-kv calc"><div><small>Invested</small><b>' + C.fmtINR(r.invested, 0) + '</b></div><div><small>Value today</small><b>' + C.fmtINR(r.value, 0) + '</b><small>' + esc({ live: 'live price', stale: 'last known price', manual: 'your price', file: 'statement price', face: 'face value', cost: 'at cost' }[r.m.priceSource] || '') + '</small></div>' +
+          (sg ? '<div><small>Interest so far</small><b class="gain">' + C.fmtINR(i.paid || 0, 0) + '</b></div><div><small>Per payout</small><b>' + C.fmtINR(i.perPayout || 0, 0) + '</b></div><div><small>Next payout</small><b>' + (i.next ? C.fmtDate(i.next) : '—') + '</b></div><div><small>Matures</small><b>' + (i.maturityDate ? C.fmtDate(i.maturityDate) : '—') + '</b></div>'
+            : '<div><small>Accrued coupon</small><b class="gain">' + C.fmtINR(i.accrued || 0, 0) + '</b></div><div><small>Coupon a year</small><b>' + C.fmtINR(i.perYear || 0, 0) + '</b></div><div><small>Next coupon</small><b>' + (i.next ? C.fmtDate(i.next) : '—') + '</b></div><div><small>At maturity</small><b>' + (i.redemption ? C.fmtINR(i.redemption, 0) : '—') + '</b></div>') + '</div>' +
+          (o.symbol ? '<small class="muted">Price symbol ' + esc(C.yahooSymbol(o.symbol, o.exchange)) + (S.settings.liveExchange ? ' · NSE / BSE first' : '') + '</small>' : '');
+      }
+      $$('input,select', body).forEach(function (e) { e.addEventListener('input', preview); e.addEventListener('change', preview); });
+      if (sg) {
+        $('#f_issue', body).addEventListener('change', function () { var d = C.parseDate(g('f_issue')); if (d && (matAuto || !g('f_mat'))) { $('#f_mat', body).value = C.isoDate(C.addMonths(d, 96)); matAuto = true; preview(); } });
+        $('#f_mat', body).addEventListener('input', function () { matAuto = false; });
+        $('#f_symbol', body).addEventListener('change', function () { var si = C.sgbSeriesInfo(g('f_symbol')); if (si && !g('f_issue') && !g('f_mat')) { $('#f_issue', body).value = si.issueDate; $('#f_mat', body).value = si.maturityDate; matAuto = true; toast('Dates estimated from the series name: check them against your SGB statement'); preview(); } });
+      }
+      preview();
+      $('#f_save', body).onclick = function () {
+        var o = read(h);
+        if (!(+o.qty > 0) && !(+o.invested > 0)) return toast(sg ? 'Enter the grams (or a total invested)' : 'Enter the quantity (or a total invested)');
+        if (sg && +o.qty > 0 && !(+o.issuePrice > 0) && !(+o.avgPrice > 0)) return toast('Enter the issue price per gram');
+        if (!sg && +o.qty > 0 && !(+o.faceValue > 0) && !(+o.avgPrice > 0) && !(+o.manualPrice > 0)) return toast('Enter the face value or the purchase price');
+        if (!o.name) o.name = o.symbol || (sg ? 'Sovereign Gold Bond' : 'Bond');
+        if (o.issueDate && o.maturityDate && C.parseDate(o.maturityDate) <= C.parseDate(o.issueDate)) return toast('The maturity date must be after the issue date');
+        if (sg && (o.issueDate !== (h0 || {}).issueDate || o.maturityDate !== (h0 || {}).maturityDate)) delete o.datesEstimated;
+        ['symbol', 'isin', 'buyDate', 'issueDate', 'maturityDate', 'notes'].forEach(function (k) { if (o[k] === '') delete o[k]; });
+        if ($('#f_dst', body)) { if (g('f_dst') === 'redeemed') { o.debtStatus = 'redeemed'; o.closedDate = g('f_cdate') || o.closedDate || C.isoDate(new Date()); } else { delete o.debtStatus; delete o.closedDate; } }
+        if (+o.qty > 0) { var r = C.holdingRow(o, { quotes: CACHE.quotes, members: S.members }); o.invested = Math.round(r.invested * 100) / 100; o.currentValue = Math.round(r.value * 100) / 100; } // totals for older app versions
+        o.type = 'other'; o.subtype = kind;
+        var ix = S.holdings.findIndex(function (y) { return y.id === o.id; });
+        if (ix >= 0) S.holdings[ix] = o; else S.holdings.push(o);
+        save();
+        while (sheetStack.length) closeTop();
+        toast(isNew ? D.one.charAt(0).toUpperCase() + D.one.slice(1) + ' added' : 'Saved');
+        if (tab !== D.tab) setTab(D.tab); else render(true);
+        if (o.symbol) refreshAll();
+      };
+      if ($('#f_back', body)) $('#f_back', body).onclick = function () { var o = S.holdings.filter(function (y) { return y.id === h.id; })[0]; if (o && C.undoDebt(o)) { save(); while (sheetStack.length) closeTop(); toast('Moved back'); render(true); } };
+      if ($('#f_del', body)) $('#f_del', body).onclick = function () { deleteHolding(h); };
+    }, '', { size: 'form' });
+  }
+  function debtSettingsHtml() {
+    return '<div class="card"><h3>SGBs &amp; bonds</h3>' + ['sgb', 'bond'].map(function (k) {
+      var held = debtHeld(k), D = DEBT[k];
+      return '<label class="row check-row"><input type="checkbox" data-dshow="' + k + '"' + (held || S.settings[D.set] ? ' checked' : '') + (held ? ' disabled' : '') + '> <span><b>Show ' + D.many + '</b><small class="hint" style="display:block">' + (held ? 'Shown automatically: your portfolio holds ' + D.many + '.' : 'Tick to add the ' + D.long + ' screen and tile' + (k === 'sgb' ? ' (Sovereign Gold Bonds: 2.5% interest, 8-year term)' : ' (bonds, NCDs, G-secs, T-bills)') + '. “Add ' + D.one + '” is always in the + menu.') + '</small></span></label>';
+    }).join('') + '</div>';
+  }
+  function bindDebtSettings(el) {
+    $$('[data-dshow]', el).forEach(function (c) { c.onchange = function () { var k = c.getAttribute('data-dshow'); S.settings[DEBT[k].set] = c.checked ? 1 : 0; save(); render(true); if (c.checked) toast(DEBT[k].long + ' screen added · Menu › Home tiles'); }; });
+  }
   function fdCompLabel(c) { return { quarterly: 'quarterly', monthly: 'monthly', 'half-yearly': 'half-yearly', yearly: 'yearly', simple: 'simple interest' }[c || 'quarterly'] || 'quarterly'; }
   function renderFds(el) {
     var t = C.summarize(S, ctx(), Object.assign(scopeOpts(), { includeClosed: true }));
@@ -6850,7 +7099,7 @@
   }
 
   // ================= 2.8.0: "+" button on every screen with a small chooser =================
-  var FAB_ITEMS = [['stock', '📈', 'Add stock', 'NSE / BSE · long or short'], ['mf', '🧺', 'Add mutual fund', 'Search by scheme name'], ['fd', '🏦', 'Add FD', 'Type it in or scan the receipt'], ['other', '💼', 'Other asset', 'PPF, EPF, NPS, gold, bonds, property, crypto'], ['sep'], ['import', '⬇️', 'Import statement', 'Broker / CAS file, PDF or text']];
+  var FAB_ITEMS = [['stock', '📈', 'Add stock', 'NSE / BSE · long or short'], ['mf', '🧺', 'Add mutual fund', 'Search by scheme name'], ['fd', '🏦', 'Add FD', 'Type it in or scan the receipt'], ['sgb', '🪙', 'Add SGB', 'Sovereign Gold Bond · interest & live price'], ['bond', '📜', 'Add bond', 'Bond, NCD, G-sec, T-bill'], ['other', '💼', 'Other asset', 'PPF, EPF, NPS, gold, property, crypto'], ['sep'], ['import', '⬇️', 'Import statement', 'Broker / CAS file, PDF or text']];
   function fabMenuHtml() {
     return FAB_ITEMS.map(function (f) { return f[0] === 'sep' ? '<div class="fm-sep"></div>' : '<button type="button" role="menuitem" data-fab="' + f[0] + '"><span class="fm-ic">' + f[1] + '</span><span>' + esc(f[2]) + '<small>' + esc(f[3]) + '</small></span></button>'; }).join('');
   }
@@ -6952,7 +7201,8 @@
   function navDests() {
     var icon = { dashboard: ['🏠', 'Home'] };
     QUICK_TILES.forEach(function (q) { icon[q[0]] = [q[1], q[2]]; });
-    var out = $$('#tabbar button[data-tab]').map(function (b) {
+    syncDebtNav();
+    var out = $$('#tabbar button[data-tab]').filter(function (b) { return !b.hidden; }).map(function (b) {
       var t = b.getAttribute('data-tab'), sp = b.querySelector('span'), lbl = sp ? sp.textContent.trim() : t, ic = icon[t] || ['•', lbl];
       return { id: 'tab:' + t, icon: ic[0], label: lbl, short: ic[1] };
     });
@@ -7097,6 +7347,7 @@
     if (e.kind === 'folder') { setScope('folder', e.id); return setTab('holdings'); }
     var h = S.holdings.filter(function (x) { return x.id === e.id; })[0]; if (!h) return;
     if (h.type === 'fd') { setTab('fds'); return openForm('fd', h); }
+    if (C.isDebt(h)) { setTab(DEBT[h.subtype].tab); return openDebtForm(h.subtype, h); }
     openHolding(e.id);
   }
   function spItems() {
@@ -7658,7 +7909,7 @@
     window.addEventListener('resize', function () { clearTimeout(rzT); rzT = setTimeout(function () { var w = isWide(), vw = window.innerWidth; if (w !== wasWide) { wasWide = w; lastW = vw; closeDrawer(); render(true); } else if (Math.abs(vw - lastW) > 40 && (tab === 'dashboard' || tab === 'reports')) { lastW = vw; render(true); } }, 200); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (sheetStack.length || $('.modal-bg') || document.body.classList.contains('drawer-open') || ($('#overflowMenu') && !$('#overflowMenu').hidden))) window.__onBack(); });
     var qt = (location.search.match(/[?&]tab=(\w+)/) || [])[1];
-    if (qt && /^(dashboard|holdings|stocks|fundamentals|stockanalysis|mfs|fds|reports|news|import|settings|family|analysis|profiles|docs|apikeys|downloads|themes|candles|reminders)$/.test(qt)) tab = qt;
+    if (qt && /^(dashboard|holdings|stocks|fundamentals|stockanalysis|mfs|fds|sgbs|bonds|reports|news|import|settings|family|analysis|profiles|docs|apikeys|downloads|themes|candles|reminders)$/.test(qt)) tab = qt;
     setTab(tab); renderDrawerScope(); renderInstallTop();
     acctBoot(); // 2.9.0: account sign-in screen when this device has an account
     hideSplash(false, showAppLock); // show the app PIN / fingerprint prompt only after the opening screen
@@ -7930,7 +8181,7 @@
       var pk = keyOf(p), fs = personFolders(p.id), rec = { p: p, folders: [], flags: [], value: 0, candidates: [] };
       var labels = {}; fs.forEach(function (m) { var l = C.personKey(folderLabel(m, p)); labels[l] = (labels[l] || 0) + 1; });
       fs.forEach(function (m) {
-        var hs = hBy[m.id] || [], counts = { stock: 0, mf: 0, fd: 0, other: 0 };
+        var hs = hBy[m.id] || [], counts = { stock: 0, mf: 0, fd: 0, sgb: 0, bond: 0, other: 0 };
         hs.forEach(function (h) { counts[C.viewClass(h)]++; });
         var f = { m: m, label: folderLabel(m, p), counts: counts, n: hs.length, flags: [], sources: folderSources(m.id), value: 0 };
         if (withValues) { f.value = C.summarize(S, ctx(), { memberId: m.id }).value; rec.value += f.value; }
@@ -8216,7 +8467,7 @@
           x += '<div class="card ac-p" id="ac_p_' + esc(p.id) + '"><div class="ac-ph"><i class="dot" style="background:' + esc(p.color || '#999') + '"></i><b class="grow">' + esc(p.name) + entityBadge(p) + '</b><span class="num"><b>' + C.fmtShort(rec.value) + '</b></span><button type="button" class="btn sm ghost" data-pact="' + esc(p.id) + '" aria-label="Options for ' + esc(p.name) + '">⋯</button></div>';
           rec.flags.forEach(function (fl) { x += '<div class="ac-flag warn">⚠ ' + esc(fl.t) + ' <button type="button" class="btn sm ghost" data-addsub2="' + esc(p.id) + '">+ Sub-folder</button></div>'; });
           rec.folders.forEach(function (f) {
-            var m = f.m, c = f.counts, parts = [['stock', 'Stocks'], ['mf', 'MF'], ['fd', 'FD'], ['other', 'Other']].filter(function (k) { return c[k[0]]; }).map(function (k) { return k[1] + ' ' + c[k[0]]; });
+            var m = f.m, c = f.counts, parts = [['stock', 'Stocks'], ['mf', 'MF'], ['fd', 'FD'], ['sgb', 'SGB'], ['bond', 'Bonds'], ['other', 'Other']].filter(function (k) { return c[k[0]]; }).map(function (k) { return k[1] + ' ' + c[k[0]]; });
             x += '<div class="ac-f' + (f.flags.length ? ' has-flag' : '') + '"><div class="ac-fh"><span class="ds-tree">└</span><b class="grow">' + esc(f.label) + '</b>' + (m.broker ? '<span class="ac-tag">' + esc(brokerShort(m.broker)) + '</span>' : '<span class="ac-tag warn">no broker</span>') + '<span class="num">' + C.fmtShort(f.value) + '</span></div>';
             if (showDemat(m)) x += '<div class="ac-dm">' + dematHtml(m) + '</div>';
             var mfp = S.holdings.filter(function (h) { return h.memberId === m.id && h.type === 'mf'; }).map(mfPlatformOf).filter(function (v, i, a) { return v && a.indexOf(v) === i; });

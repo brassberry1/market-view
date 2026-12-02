@@ -285,7 +285,7 @@
     return { invested: inv, value: val, pnl: val - inv, pnlPct: inv ? ((val - inv) / inv) * 100 : 0, dayChange: 0, dayChangePct: 0 };
   }
 
-  var CLASS_LABEL = { stock: 'Stocks', mf: 'Mutual Funds', fd: 'Fixed Deposits', ppf: 'PPF', epf: 'EPF', nps: 'NPS', gold: 'Gold', bond: 'Bonds', realestate: 'Real Estate', crypto: 'Crypto', other: 'Other' };
+  var CLASS_LABEL = { stock: 'Stocks', mf: 'Mutual Funds', fd: 'Fixed Deposits', ppf: 'PPF', epf: 'EPF', nps: 'NPS', gold: 'Gold', sgb: 'SGBs', bond: 'Bonds', realestate: 'Real Estate', crypto: 'Crypto', other: 'Other' };
 
   function assetClass(h) {
     if (h.type === 'other') return h.subtype || 'other';
@@ -314,6 +314,12 @@
       m = { invested: fP, value: f.current, pnl: f.interestEarned, pnlPct: fP ? f.interestEarned / fP * 100 : 0, dayChange: 0, dayChangePct: 0, fd: f };
       name = (h.bank || 'FD');
       sub = (+h.rate || 0) + '% · matures ' + fmtDate(f.maturityDate);
+    } else if (isDebt(h)) {
+      var sg = isSgb(h), qd = h.symbol && ctx.quotes ? ctx.quotes[yahooSymbol(h.symbol, h.exchange)] : null;
+      m = sg ? sgbMetrics(h, qd, asOf) : bondMetrics(h, qd, asOf);
+      name = h.name || h.series || h.symbol || (sg ? 'Sovereign Gold Bond' : 'Bond');
+      var md = sg ? m.sgb.maturityDate : m.bond.maturityDate;
+      sub = (sg ? 'SGB' : 'Bond' + (+h.coupon > 0 ? ' · ' + (+h.coupon) + '%' : '')) + (h.symbol ? ' · ' + cleanSymbol(h.symbol) : '') + (+h.qty > 0 ? ' · ' + fmtNum(h.qty, 4) + (sg ? ' g' : ' units') : '') + (md ? ' · ' + (m.matured ? 'matured ' : 'matures ') + fmtDate(md) : '') + (debtRedeemed(h) ? ' · REDEEMED' : '');
     } else {
       m = otherMetrics(h);
       name = h.name || CLASS_LABEL[assetClass(h)] || 'Investment';
@@ -334,14 +340,185 @@
   // 2.14.5: 'redeemed' is accepted as the same as 'closed' (the stored value stays 'closed' for older backups / devices).
   function fdRedeemed(h) { return !!h && h.type === 'fd' && (h.fdStatus === 'closed' || h.fdStatus === 'redeemed'); }
   function fdInactive(h) { return fdRedeemed(h) || (!!h && h.type === 'fd' && h.fdStatus === 'renewed'); }
-  function viewClass(h) { var t = h && h.type; return t === 'stock' || t === 'mf' || t === 'fd' ? t : 'other'; }
+  // 2.14.6: SGBs and bonds are their own classes ('sgb', 'bond')
+  function viewClass(h) { var t = h && h.type; if (t === 'stock' || t === 'mf' || t === 'fd') return t; if (isSgb(h)) return 'sgb'; if (isBond(h)) return 'bond'; return 'other'; }
+  // ---------- 2.14.6: Sovereign Gold Bonds (SGB) and bonds as their own asset classes ----------
+  // Stored as type 'other' with subtype 'sgb' / 'bond', so older app versions (and synced devices not yet updated)
+  // keep showing them as Other at invested / current value. They use the stock field names (qty, avgPrice, symbol,
+  // exchange, isin, lastPrice, manualPrice), so an SGB / bond moved from stocks keeps its live price and can move back.
+  // SGB: qty = units (1 unit = 1 gram), issuePrice per gram, issueDate, maturityDate (issue + 8 years), rate 2.5% a
+  // year on the issue price, paid half-yearly. Bond: faceValue, qty, avgPrice (purchase price), coupon %, couponFreq,
+  // maturityDate. A matured SGB / bond keeps counting in net worth until it is marked Redeemed (debtStatus), like FDs.
+  var SGB_RATE = 2.5, SGB_MONTHS = 96;
+  var BOND_FREQ = { monthly: 1, quarterly: 3, 'half-yearly': 6, yearly: 12 };
+  function isSgb(h) { return !!h && h.type === 'other' && h.subtype === 'sgb'; }
+  function isBond(h) { return !!h && h.type === 'other' && h.subtype === 'bond'; }
+  function isDebt(h) { return isSgb(h) || isBond(h); }
+  function debtRedeemed(h) { return isDebt(h) && (h.debtStatus === 'redeemed' || h.debtStatus === 'closed'); }
+  function holdingInactive(h) { return fdInactive(h) || debtRedeemed(h); }
+  // "SGB" alone counts only with a year / series / gold / bond word after it (never "SGB Logistics Ltd")
+  var SGB_NAME = /SOVEREIGN\s*GOLD|\bSOV\.?\s*GOLD\b|\bGOLD\s*BONDS?\b|\bSGBS?\b(?=.*(\d{2}|SERIES|\bSR\b|TRANCHE|GOLD|BOND))/i;
+  var SGB_SYM = /^SGB[A-Z]{0,6}\d{2,4}[A-Z]{0,6}$/;
+  var FUNDISH = /\b(ETF|BEES|FUNDS?|INDEX|MUTUAL|GROWTH|IDCW|PLAN|SCHEME OF)\b/i;
+  function debtParts(h) {
+    var sym = String((h && h.symbol) || '').toUpperCase().replace(/\s+/g, '').replace(/^(NSE|BSE):/, '').replace(/\.(NS|BO)$/, '');
+    var series = '', sm = sym.match(/^(.+)-([A-Z0-9]{2})$/);
+    if (sm) { sym = sm[1]; series = sm[2]; }
+    var isin = String((h && h.isin) || '').toUpperCase().replace(/\s+/g, '');
+    if (!/^IN[A-Z0-9]{10}$/.test(isin)) isin = /^IN[A-Z0-9]{10}$/.test(sym) ? sym : '';
+    return { sym: sym, series: series, isin: isin, name: String((h && h.name) || '').toUpperCase().replace(/\s+/g, ' ').trim() };
+  }
+  // 'sgb' | 'bond' | '' for a stock-like holding or import draft. Conservative: an equity-share ISIN (INE....01...)
+  // or a fund / ETF name is never a bond (e.g. BHARAT BOND ETF, a company called "... Bonds Ltd").
+  function debtKind(h) {
+    if (!h || h.type === 'mf' || h.position === 'short') return '';
+    var p = debtParts(h), n = p.name, s = p.sym, isin = p.isin;
+    if (FUNDISH.test(n) || /^INF/.test(isin) || /(BEES|ETF)$/.test(s) || /^EBBETF/.test(s)) return '';
+    var eqIsin = /^IN[E9][A-Z0-9]{4}0[1-6][A-Z0-9]{2}\d$/.test(isin);
+    // central / state government securities: IN + 2-digit issuer code + 20YY (IN0020200153 = SGB 2020-21 Sr III, IN1520... = SDL)
+    var govIsin = /^IN\d{2}(19|20)\d{2}[A-Z0-9]{4}$/.test(isin);
+    var gold = SGB_NAME.test(n) || /\bGOLD\b/.test(n) && /\bBOND/.test(n);
+    if (!eqIsin && (SGB_SYM.test(s) || p.series === 'GB' || gold || (govIsin && /GOLD|SGB/.test(n + ' ' + s)))) return 'sgb';
+    if (eqIsin) return '';
+    if (govIsin || /^INE[A-Z0-9]{4}0[78][A-Z0-9]{2}\d$/.test(isin)) return 'bond';
+    if (/^(N[0-9A-Z]|GS|TB|SG)$/.test(p.series)) return 'bond';
+    if (/^\d{3,4}GS20\d{2}[A-Z]?$/.test(s) || /^(91|182|364)D\d{6}$/.test(s)) return 'bond';
+    if (/\bPREF(ERENCE)?\b/.test(n)) return '';
+    var coupon = /(^|[^\d.])\d{1,2}(\.\d{1,4})?\s*%/.test(n) || /\b\d{1,2}\.\d{1,4}\s*(GS|GOI|SDL)\b/.test(n);
+    var year = /\b(19|20)\d{2}\b/.test(n) || /\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*[\s\-']*\d{2}\b/.test(n);
+    var strong = /\b(NCDS?|DEBENTURES?|G-?SECS?|GOI|T-?BILLS?|TREASURY BILLS?|SDL|TAX ?FREE|STRIPS)\b/.test(n);
+    var bondWord = /\bBONDS?\b/.test(n) && !/\bBONDS?\s*(LTD|LIMITED|INDIA|CORP|CO)\b\.?\s*$/.test(n);
+    if (coupon && (year || strong || bondWord)) return 'bond';
+    if ((strong || bondWord) && year) return 'bond';
+    return '';
+  }
+  var MON_IX = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+  // NSE SGB symbols carry the maturity month and year: SGBFEB32IV = matures Feb 2032 (issued Feb 2024, Series IV)
+  function sgbSeriesInfo(symbol) {
+    var m = debtParts({ symbol: symbol }).sym.match(/^SGB(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(\d{2})/);
+    if (!m) return null;
+    var mat = new Date(Date.UTC(2000 + +m[2], MON_IX[m[1]], 15));
+    return { maturityDate: isoDate(mat), issueDate: isoDate(addMonths(mat, -SGB_MONTHS)), estimated: true };
+  }
+  function asOfDate(asOf) { if (asOf === undefined || asOf === null || asOf === '') return new Date(); if (asOf instanceof Date) return asOf; return typeof asOf === 'number' ? new Date(asOf) : (parseDate(asOf) || new Date()); }
+  function sgbMaturityDate(h) { var m = parseDate(h.maturityDate); if (m) return m; var i = parseDate(h.issueDate); return i ? addMonths(i, SGB_MONTHS) : null; }
+  // interest 2.5% a year on the issue price, paid every 6 months from the issue date (last payout with the redemption)
+  function sgbInterest(h, asOf) {
+    var now = asOfDate(asOf), units = +h.qty || 0, ip = +h.issuePrice || +h.avgPrice || 0;
+    var rate = h.rate === undefined || h.rate === null || h.rate === '' ? SGB_RATE : +h.rate || 0;
+    var per = units * ip * rate / 100 / 2, issue = parseDate(h.issueDate), mat = sgbMaturityDate(h), from = parseDate(h.buyDate);
+    var o = { rate: rate, perPayout: per, perYear: per * 2, paid: 0, paidCount: 0, next: null, nextAmount: 0, accrued: 0, remaining: 0, issueDate: issue, maturityDate: mat, matured: !!mat && now >= mat };
+    if (!issue || !mat || !(per > 0)) return o;
+    var last = from && from > issue ? from : issue;
+    for (var k = 1; k <= 40; k++) {
+      var d = addMonths(issue, 6 * k); if (d > mat) d = mat;
+      if (d <= now) { if (!from || d > from) { o.paidCount++; o.paid += per; } last = d > last ? d : last; }
+      else { if (!o.next) o.next = d; o.remaining++; }
+      if (+d >= +mat) break;
+    }
+    if (o.next) { o.nextAmount = per; var span = o.next - last; o.accrued = span > 0 ? per * Math.max(0, Math.min(1, (now - last) / span)) : 0; }
+    return o;
+  }
+  // coupon dates step back from the maturity date every 12 / 6 / 3 / 1 months
+  function bondCoupon(h, asOf) {
+    var now = asOfDate(asOf), qty = +h.qty || 0, face = +h.faceValue || 0, c = +h.coupon || 0, months = BOND_FREQ[h.couponFreq || 'yearly'];
+    var mat = parseDate(h.maturityDate), issue = parseDate(h.issueDate);
+    var o = { coupon: c, freq: h.couponFreq || 'yearly', perCoupon: 0, perYear: qty * face * c / 100, accrued: 0, next: null, nextAmount: 0, last: null, maturityDate: mat, matured: !!mat && now >= mat };
+    if (!mat || !months || !(c > 0) || !(face > 0) || !(qty > 0)) return o;
+    o.perCoupon = qty * face * c / 100 * months / 12;
+    if (o.matured) return o;
+    var k = 1, prev = addMonths(mat, -months);
+    while (prev > now && k < 1200) { k++; prev = addMonths(mat, -months * k); }
+    var next = addMonths(mat, -months * (k - 1)), last = issue && issue > prev ? issue : prev;
+    o.next = next; o.last = last; o.nextAmount = o.perCoupon;
+    var span = next - prev; o.accrued = span > 0 ? o.perCoupon * Math.max(0, Math.min(1, (now - last) / span)) : 0;
+    return o;
+  }
+  function legacyDebt(h) { var o = otherMetrics(h); o.legacy = true; o.priceSource = 'manual'; return o; }
+  // value: live exchange price of the SGB symbol > manual price per gram > statement price > issue / buy price
+  function sgbMetrics(h, q, asOf) {
+    if (!(+h.qty > 0)) { var lo = legacyDebt(h); lo.sgb = sgbInterest(h, asOf); return lo; }
+    var hh = h; if (!(+h.avgPrice > 0) && +h.issuePrice > 0) hh = Object.assign({}, h, { avgPrice: +h.issuePrice });
+    var m = stockMetrics(hh, h.symbol ? q : null, asOf === undefined ? undefined : +asOfDate(asOf));
+    m.sgb = sgbInterest(h, asOf); m.matured = m.sgb.matured;
+    return m;
+  }
+  // value: live price (listed bond) > manual price > statement price > face value; a matured bond is valued at face
+  // value (its redemption amount) and keeps counting until it is marked Redeemed.
+  function bondMetrics(h, q, asOf) {
+    if (!(+h.qty > 0)) { var lo = legacyDebt(h); lo.bond = bondCoupon(h, asOf); return lo; }
+    var face = +h.faceValue || 0, cp = bondCoupon(h, asOf), hh = Object.assign({}, h), faceUsed = false;
+    if (!(+hh.avgPrice > 0) && face > 0) hh.avgPrice = face;
+    if (cp.matured && face > 0) { hh.manualPrice = face; hh.lastPrice = 0; faceUsed = true; }
+    else if (!(+h.manualPrice > 0) && !(+h.lastPrice > 0) && face > 0) { hh.lastPrice = face; faceUsed = true; }
+    var m = stockMetrics(hh, h.symbol && !cp.matured ? q : null, asOf === undefined ? undefined : +asOfDate(asOf));
+    if (faceUsed && (m.priceSource === 'file' || m.priceSource === 'manual')) m.priceSource = 'face';
+    cp.faceValue = face; cp.redemption = (+h.qty || 0) * face;
+    m.bond = cp; m.matured = cp.matured;
+    return m;
+  }
+  function couponText(c) { return { monthly: 'monthly', quarterly: 'quarterly', 'half-yearly': 'half-yearly', yearly: 'yearly', none: 'cumulative / zero coupon' }[c || 'yearly'] || 'yearly'; }
+  // move a stock (or an Other > Gold holding named like an SGB) to SGB / Bonds; keeps every field, remembers where it
+  // came from (debtFrom) for Undo. Returns true when it changed.
+  function toDebt(h, kind) {
+    if (!h || (kind !== 'sgb' && kind !== 'bond')) return false;
+    if (isDebt(h) && h.subtype === kind) return false;
+    if (!h.debtFrom) h.debtFrom = { type: h.type, subtype: h.subtype === undefined ? null : h.subtype };
+    var qty = +h.qty || 0;
+    if (h.type === 'other') {
+      // Other > Gold: invested / current value become a price per gram when units are known (same value as before)
+      if (qty > 0 && +h.invested > 0 && !(+h.avgPrice > 0)) h.avgPrice = +h.invested / qty;
+      if (qty > 0 && h.currentValue !== '' && h.currentValue !== undefined && h.currentValue !== null && isFinite(+h.currentValue) && !(+h.manualPrice > 0)) h.manualPrice = +h.currentValue / qty;
+    } else {
+      h.type = 'other';
+      if (qty > 0 && +h.avgPrice > 0 && !(+h.invested > 0)) h.invested = qty * +h.avgPrice;
+      if (qty > 0 && +h.lastPrice > 0 && (h.currentValue === undefined || h.currentValue === '')) h.currentValue = qty * +h.lastPrice;
+    }
+    h.subtype = kind;
+    var pp = debtParts(h);
+    if (h.symbol && pp.series) { if (kind === 'bond' && !h.nseSeries) h.nseSeries = pp.series; h.symbol = pp.sym; } // SGBFEB32IV-GB -> SGBFEB32IV
+    if (h.symbol && /\s/.test(String(h.symbol).trim())) h.symbol = ''; // a name in the symbol column
+    if (kind === 'sgb') {
+      if (!(+h.issuePrice > 0) && +h.avgPrice > 0) h.issuePrice = +h.avgPrice;
+      if (!h.series) h.series = h.name || h.symbol || '';
+      var si = h.symbol ? sgbSeriesInfo(h.symbol) : null;
+      if (si && !h.issueDate && !h.maturityDate) { h.issueDate = si.issueDate; h.maturityDate = si.maturityDate; h.datesEstimated = 1; }
+    } else {
+      var cm = String(h.name || '').match(/(^|[^\d.])(\d{1,2}(?:\.\d{1,4})?)\s*%/);
+      if (cm && !(+h.coupon > 0)) h.coupon = +cm[2];
+    }
+    return true;
+  }
+  function undoDebt(h) {
+    if (!h || !h.debtFrom) return false;
+    h.type = h.debtFrom.type || 'stock';
+    if (h.debtFrom.subtype === null || h.debtFrom.subtype === undefined) delete h.subtype; else h.subtype = h.debtFrom.subtype;
+    delete h.debtFrom; h.debtKeep = 1;
+    return true;
+  }
+  // stocks that are SGBs / bonds and Other > Gold holdings named like an SGB. Never deletes; holdings moved back by the
+  // user (debtKeep) are left alone. Returns [{ id, kind, from }].
+  function reclassifyDebt(st) {
+    var moved = [];
+    ((st && st.holdings) || []).forEach(function (h) {
+      if (!h || h.debtKeep) return;
+      var kind = '';
+      if (h.type === 'stock') kind = debtKind(h);
+      else if (h.type === 'other' && h.subtype === 'gold' && SGB_NAME.test(String(h.name || '') + ' ' + String(h.notes || ''))) kind = 'sgb';
+      if (!kind) return;
+      var from = h.type === 'stock' ? 'stock' : 'gold';
+      if (toDebt(h, kind)) moved.push({ id: h.id, kind: kind, from: from });
+    });
+    return moved;
+  }
+  function hasDebt(st, kind) { return ((st && st.holdings) || []).some(function (h) { return kind === 'sgb' ? isSgb(h) : isBond(h); }); }
   function summarize(state, ctx, opts) {
     opts = opts || {};
     var c = { members: state.members, quotes: ctx.quotes || {}, navs: ctx.navs || {} };
     var idSet = null;
     if (opts.memberIds) { idSet = {}; opts.memberIds.forEach(function (id) { idSet[id] = 1; }); }
     var rows = (state.holdings || [])
-      .filter(function (h) { return (opts.includeClosed || !fdInactive(h)) && (!opts.memberId || h.memberId === opts.memberId) && (!idSet || idSet[h.memberId]) && (!opts.cls || viewClass(h) === opts.cls); })
+      .filter(function (h) { return (opts.includeClosed || !holdingInactive(h)) && (!opts.memberId || h.memberId === opts.memberId) && (!idSet || idSet[h.memberId]) && (!opts.cls || viewClass(h) === opts.cls); })
       .map(function (h) { return holdingRow(h, c, opts.asOf); });
     var t = { invested: 0, value: 0, pnl: 0, dayChange: 0, dayFlagged: 0, dayFlags: [], byClass: {}, byMember: {}, unpriced: 0, unpricedValue: 0, stale: 0, staleValue: 0, priced: 0 };
     rows.forEach(function (r) {
@@ -386,7 +563,7 @@
     var q = (f.q || '').toLowerCase();
     return rows.filter(function (r) {
       if (f.cls && f.cls !== 'all') {
-        if (f.cls === 'others') { if (['stock', 'mf', 'fd'].indexOf(r.cls) >= 0) return false; }
+        if (f.cls === 'others') { if (['stock', 'mf', 'fd', 'sgb', 'bond'].indexOf(r.cls) >= 0) return false; }
         else if (r.cls !== f.cls) return false;
       }
       if (f.memberId && r.memberId !== f.memberId) return false;
@@ -1635,6 +1812,12 @@
     s.members.forEach(function (m) { if (m.fromName === undefined) { var p = byId[m.personId]; m.fromName = p ? p.name : ''; } });
     s.persons.forEach(function (p) { if (!Array.isArray(p.aliases)) p.aliases = []; });
     migrateDemat(s); // 2.11.0
+    // 2.14.6 (one-time): demat SGBs / bonds saved as stocks and Other > Gold holdings named like an SGB move to the new
+    // SGB / Bonds classes. Nothing is deleted; the app keeps a safety copy and offers Undo (debtFrom on each holding).
+    if (!s.settings.debt2146) {
+      var mvd = reclassifyDebt(s);
+      s.settings.debt2146 = { at: Date.now(), ids: mvd.map(function (x) { return x.id; }), moved: mvd, pending: mvd.length ? 1 : 0 };
+    }
     s.version = STATE_VERSION;
     return s;
   }
@@ -1695,7 +1878,8 @@
   function snapshotDiff(existing, drafts) {
     var inc = mergeDrafts(drafts), types = {};
     inc.forEach(function (d) { types[d.type === 'mf' ? 'mf' : 'stock'] = 1; });
-    var pool = existing.filter(function (h) { return types[h.type]; });
+    // 2.14.6: SGBs / bonds from a demat statement are compared with the statement's stock rows (same qty / symbol fields)
+    var pool = existing.filter(function (h) { return types[h.type] || (types.stock && isDebt(h) && !!(h.symbol || h.isin || h.debtFrom)); });
     var byKey = {}, byIsin = {}, byName = {}, byMs = {};
     pool.forEach(function (h) {
       byKey[holdingKey(h)] = h; if (h.msId) byMs[h.msId] = h; if (h.isin) byIsin[(h.type === 'mf' ? 'M' : 'S') + h.isin] = h;
@@ -1709,7 +1893,7 @@
       if ((!h || used[h.id]) && tp === 'M' && d.schemeCode) h = pool.filter(function (x) { return x.type === 'mf' && !used[x.id] && String(x.schemeCode) === String(d.schemeCode) && (!x.folio || !d.folio || normFolio(x.folio) === normFolio(d.folio)); })[0] || h;
       if ((!h || used[h.id]) && d.isin) h = byIsin[tp + d.isin];
       if ((!h || used[h.id]) && normKey(d.name)) h = byName[tp + normKey(d.name)];
-      if (!h && tp === 'S' && d.symbol) h = pool.filter(function (x) { return x.type === 'stock' && !used[x.id] && cleanSymbol(x.symbol) === cleanSymbol(d.symbol); })[0];
+      if (!h && tp === 'S' && d.symbol) h = pool.filter(function (x) { return (x.type === 'stock' || isDebt(x)) && !used[x.id] && cleanSymbol(x.symbol) === cleanSymbol(d.symbol); })[0];
       if (!h || used[h.id]) { out.added.push(d); return; }
       used[h.id] = 1;
       var changes = [];
@@ -1908,6 +2092,7 @@
     detectDelimiter: detectDelimiter, parseCSV: parseCSV, mapHeader: mapHeader, findHeaderRow: findHeaderRow, autoMapping: autoMapping,
     tableToDrafts: tableToDrafts, tableAuto: tableAuto, parsePlainText: parsePlainText, pdfItemsToLines: pdfItemsToLines,
     cleanSymbol: cleanSymbol, guessType: guessType, FIELD_ALIASES: FIELD_ALIASES,
+    isSgb: isSgb, isBond: isBond, isDebt: isDebt, debtRedeemed: debtRedeemed, holdingInactive: holdingInactive, debtKind: debtKind, sgbSeriesInfo: sgbSeriesInfo, sgbInterest: sgbInterest, sgbMaturityDate: sgbMaturityDate, bondCoupon: bondCoupon, sgbMetrics: sgbMetrics, bondMetrics: bondMetrics, toDebt: toDebt, undoDebt: undoDebt, reclassifyDebt: reclassifyDebt, hasDebt: hasDebt, couponText: couponText, SGB_RATE: SGB_RATE, SGB_NAME: SGB_NAME, BOND_FREQ: BOND_FREQ,
     uid: uid, viewClass: viewClass, emptyState: emptyState, validateBackup: validateBackup, migrate: migrate, STATE_VERSION: STATE_VERSION, suggestOrganise: suggestOrganise, orgBase: orgBase, brokerCanon: brokerCanon, sameSource: sameSource,
     detectSource: detectSource, brokerLabels: brokerLabels, setCustomBrokers: setCustomBrokers, brokerKind: brokerKind, sheetMeta: sheetMeta, textMeta: textMeta, parseHoldingReport: parseHoldingReport, parseClientHoldingReport: parseClientHoldingReport, pickByPrice: pickByPrice, looksLikeClientHoldingReport: looksLikeClientHoldingReport, parseDematStatement: parseDematStatement, looksLikeHoldingStatement: looksLikeHoldingStatement, isinCheck: isinCheck, cleanSecName: cleanSecName, personNameGuess: personNameGuess, folderKindGuess: folderKindGuess, folderBrokerGuess: folderBrokerGuess,
     ENTITIES: ENTITIES, entityGuess: entityGuess, personKey: personKey, holdingKey: holdingKey, mergeDrafts: mergeDrafts, snapshotDiff: snapshotDiff,
