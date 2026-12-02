@@ -1,10 +1,17 @@
 {
-  "version": "2.14.7",
+  "version": "2.14.8",
   "notes": [
-    "Statement imports now auto-map purchase date, ISIN, BSE code, statement unrealised P&L and realised P&L from headers. Imported realised P&L appears on each holding and in Reports › Realised P&L, and is kept separate from net worth.",
-    "The startup cover now places its title higher on phones and fills the desktop viewport with the same image."
+    "Text statement imports now decode UTF-16 exports correctly and map additional average-price and realised / unrealised P&L headers.",
+    "The opening cover keeps its full portrait framing on Windows and places Dugar Family Portfolio above FACTOR 68."
   ],
   "history": [
+    {
+      "version": "2.14.8",
+      "notes": [
+        "Text statement imports now decode UTF-16 exports correctly and map additional average-price and realised / unrealised P&L headers.",
+        "The opening cover keeps its full portrait framing on Windows and places Dugar Family Portfolio above FACTOR 68."
+      ]
+    },
     {
       "version": "2.14.7",
       "notes": [

@@ -3,6 +3,23 @@
 var assert = require('assert');
 var C = require('../js/core.js');
 
+var exportRows = [
+  ['Symbol ', 'Qty', 'Avg.Price ', 'LTP', '% change over prev close', 'Invested Value', 'Market Value', 'Realized Profit / Loss', 'Unrealized Profit / Loss', 'Unrealized Profit / Loss %'],
+  ['SAMPLE', 2, 10.5, 12, 1.2, 21, 24, -1, 3, 14.28]
+];
+var exportImport = C.tableAuto(exportRows);
+assert.deepStrictEqual([
+  exportImport.mapping[0], exportImport.mapping[1], exportImport.mapping[2], exportImport.mapping[3],
+  exportImport.mapping[5], exportImport.mapping[6], exportImport.mapping[7], exportImport.mapping[8]
+], ['symbol', 'qty', 'avg', 'ltp', 'invested', 'value', 'realizedPnl', 'statementUnrealisedPnl']);
+assert.deepStrictEqual([
+  exportImport.drafts[0].avgPrice, exportImport.drafts[0].invested, exportImport.drafts[0].ltp,
+  exportImport.drafts[0].value, exportImport.drafts[0].realizedPnl, exportImport.drafts[0].statementUnrealisedPnl
+], [10.5, 21, 12, 24, -1, 3]);
+
+var utf16 = new Uint8Array([0x53, 0, 0x79, 0, 0x6d, 0, 0x62, 0, 0x6f, 0, 0x6c, 0, 0x2c, 0, 0x51, 0, 0x74, 0, 0x79, 0]);
+assert.strictEqual(C.decodeImportText(utf16), 'Symbol,Qty');
+
 var rows = [
   ['ISIN Code', 'BSE Code', 'Purchase Date', 'Unrealised P&L', 'Realised P&L', 'Quantity', 'Avg Price', 'Name'],
   ['INE002A01018', 500325, '2024-05-07', '1,250.50', '(300.25)', 10, 2400, 'Reliance Industries']

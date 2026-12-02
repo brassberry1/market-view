@@ -820,6 +820,22 @@
   }
 
   // ---------- import parsing ----------
+  function decodeImportText(data) {
+    var bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    var encoding = 'utf-8', offset = 0;
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) { encoding = 'utf-16le'; offset = 2; }
+    else if (bytes[0] === 0xfe && bytes[1] === 0xff) { encoding = 'utf-16be'; offset = 2; }
+    else {
+      var evenNulls = 0, oddNulls = 0, sample = Math.min(bytes.length, 512);
+      for (var i = 0; i < sample; i++) {
+        if (bytes[i] === 0) { if (i % 2) oddNulls++; else evenNulls++; }
+      }
+      if (oddNulls > sample / 8 && oddNulls > evenNulls * 4) encoding = 'utf-16le';
+      else if (evenNulls > sample / 8 && evenNulls > oddNulls * 4) encoding = 'utf-16be';
+    }
+    return new TextDecoder(encoding).decode(bytes.subarray(offset));
+  }
+
   function detectDelimiter(text) {
     var lines = String(text).split(/\r?\n/).filter(function (l) { return l.trim(); }).slice(0, 10);
     var cands = ['\t', ',', ';', '|'], best = null, bestScore = 0;
@@ -863,14 +879,14 @@
     bseCode: ['bse code', 'bse scrip code', 'bse scrip id'],
     folio: ['folio', 'folio no', 'folio no.', 'folio number', 'folio num', 'folio id', 'account folio'],
     qty: ['qty', 'quantity', 'current qty', 'quantity held', 'holding qty', 'net balance', 'closing balance', 'closing qty', 'total quantity', 'settled qty', 'dp qty', 'demat qty', 'qty.', 'shares', 'no of shares', 'no. of shares', 'units', 'balance', 'current bal', 'free bal', 'holding', 'holdings', 'quantity available', 'total qty', 'net qty', 'available qty', 'balance units', 'closing balance'],
-    avg: ['avg rate', 'avg. rate', 'average rate', 'purchase rate', 'wap', 'weighted avg', 'weighted average price', 'cost rate', 'holding price', 'avg', 'avg.', 'avg cost', 'avg. cost', 'average cost', 'avg price', 'avg. price', 'average price', 'buy price', 'buy avg', 'buy avg.', 'cost price', 'purchase price', 'avg buy price', 'average buy price', 'buy rate', 'rate', 'avg rate', 'average'],
+    avg: ['avg rate', 'avg. rate', 'average rate', 'purchase rate', 'wap', 'weighted avg', 'weighted average price', 'cost rate', 'holding price', 'avg', 'avg.', 'avg cost', 'avg. cost', 'average cost', 'avg price', 'avg. price', 'avg.price', 'average price', 'buy price', 'buy avg', 'buy avg.', 'cost price', 'purchase price', 'avg buy price', 'average buy price', 'buy rate', 'rate', 'avg rate', 'average'],
     invested: ['invested', 'invested value', 'invested amount', 'investment', 'buy value', 'cost value', 'total cost', 'purchase value', 'cost', 'amount invested', 'amount'],
     ltp: ['market rate', 'closing rate', 'mkt rate', 'current rate', 'last traded price', 'previous close', 'ltp', 'cmp', 'current price', 'close', 'close price', 'closing price', 'market price', 'last price', 'nav', 'price'],
     value: ['holding value', 'total value', 'market val', 'value at cmp', 'current value', 'market value', 'cur. val', 'present value', 'value', 'valuation', 'mkt value'],
     exchange: ['exchange', 'exch', 'exch.', 'segment'],
     date: ['date', 'date of purchase', 'acquisition date', 'allotment date', 'buy date', 'purchase date', 'trade date', 'investment date'],
-    statementUnrealisedPnl: ['unrealised pnl', 'unrealized pnl', 'unrealised p&l', 'unrealized p&l', 'unrealised profit', 'unrealized profit', 'unrealised profit/loss', 'unrealized profit/loss', 'unrealised gain/loss', 'unrealized gain/loss'],
-    realizedPnl: ['realised pnl', 'realized pnl', 'realised p&l', 'realized p&l', 'realised profit', 'realized profit', 'realised profit/loss', 'realized profit/loss', 'realised gain/loss', 'realized gain/loss'],
+    statementUnrealisedPnl: ['unrealised pnl', 'unrealized pnl', 'unrealised p&l', 'unrealized p&l', 'unrealised profit', 'unrealized profit', 'unrealised profit/loss', 'unrealized profit/loss', 'unrealised profit / loss', 'unrealized profit / loss', 'unrealised gain/loss', 'unrealized gain/loss'],
+    realizedPnl: ['realised pnl', 'realized pnl', 'realised p&l', 'realized p&l', 'realised profit', 'realized profit', 'realised profit/loss', 'realized profit/loss', 'realised profit / loss', 'realized profit / loss', 'realised gain/loss', 'realized gain/loss'],
     member: ['member', 'owner', 'holder', 'account', 'family member', 'name of holder'],
     position: ['position', 'side', 'type', 'buy/sell', 'long/short']
   };
@@ -2103,7 +2119,7 @@
     sortRows: sortRows, filterRows: filterRows, CLASS_LABEL: CLASS_LABEL, assetClass: assetClass,
     parseYahooChart: parseYahooChart, parseYahooSearch: parseYahooSearch, parseMfLatest: parseMfLatest, parseMfNavOnOrBefore: parseMfNavOnOrBefore, mfSipDates: mfSipDates, applyMfSipSchedule: applyMfSipSchedule, parseAmfiNav: parseAmfiNav,
     parseRss: parseRss, newsUrl: newsUrl, parseYahooSpark: parseYahooSpark, parseNewsJson: parseNewsJson, groupNewsUrl: groupNewsUrl, matchNewsSymbol: matchNewsSymbol, newsShortName: newsShortName, newsQuery: newsQuery, decodeEntities: decodeEntities,
-    detectDelimiter: detectDelimiter, parseCSV: parseCSV, mapHeader: mapHeader, findHeaderRow: findHeaderRow, autoMapping: autoMapping,
+    decodeImportText: decodeImportText, detectDelimiter: detectDelimiter, parseCSV: parseCSV, mapHeader: mapHeader, findHeaderRow: findHeaderRow, autoMapping: autoMapping,
     tableToDrafts: tableToDrafts, tableAuto: tableAuto, parsePlainText: parsePlainText, pdfItemsToLines: pdfItemsToLines,
     cleanSymbol: cleanSymbol, guessType: guessType, FIELD_ALIASES: FIELD_ALIASES,
     isSgb: isSgb, isBond: isBond, isDebt: isDebt, debtRedeemed: debtRedeemed, holdingInactive: holdingInactive, debtKind: debtKind, sgbSeriesInfo: sgbSeriesInfo, sgbInterest: sgbInterest, sgbMaturityDate: sgbMaturityDate, bondCoupon: bondCoupon, sgbMetrics: sgbMetrics, bondMetrics: bondMetrics, toDebt: toDebt, undoDebt: undoDebt, reclassifyDebt: reclassifyDebt, hasDebt: hasDebt, couponText: couponText, SGB_RATE: SGB_RATE, SGB_NAME: SGB_NAME, BOND_FREQ: BOND_FREQ,

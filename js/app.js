@@ -6,7 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   var STATE_KEY = 'fp_state_v1', CACHE_KEY = 'fp_cache_v1';
-  var APP_VERSION = '2.14.7';
+  var APP_VERSION = '2.14.8';
   var APP_NAME = 'Dugar MarketView', APP_FAMILY = 'Dugar Family';
   var Bridge = window.AndroidBridge || null;
   // Web build: no native bridge, so HTTP goes through js/net.js (CORS relays, queue, cache)
@@ -3128,7 +3128,8 @@
       sheets.forEach(function (s) { var t = C.tableAuto(s.rows); t.sheet = s; if (!best || t.drafts.length > best.drafts.length) best = t; });
       return { drafts: best.drafts, table: best.sheet.rows, headerIdx: best.headerIdx, mapping: best.mapping, source: f.name + ' · ' + best.sheet.name, sheets: sheets, meta: C.sheetMeta(best.sheet.rows, best.headerIdx) };
     });
-    else p = readAsText(f).then(function (text) {
+    else p = readAsArrayBuffer(f).then(function (buf) {
+      var text = C.decodeImportText(buf);
       var delim = C.detectDelimiter(text);
       if (delim) {
         var rows = C.parseCSV(text, delim), t = C.tableAuto(rows);
