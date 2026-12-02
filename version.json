@@ -1,10 +1,19 @@
 {
-  "version": "2.14.4",
+  "version": "2.14.5",
   "notes": [
-    "New opening cover: the gold bull and silver bear on dark suede fills the screen (whole picture on wide screens), with \"Dugar Family Portfolio\" rising in letter by letter in engraved gold under it, with a soft shimmer. Tap anywhere to skip; it still closes on its own after 7 seconds, then the PIN / fingerprint prompt shows.",
-    "With Reduce Motion turned on in the phone or computer settings, the cover shows without animation. The cover picture is saved for offline use."
+    "Day change fixed: a missing previous close or NAV (saved as empty in the price cache) no longer counts the whole holding value as today's gain. Only a real previous price counts; a move over ±25% for a stock or ±15% for a fund is treated as bad data and left out (⚠ shown); statement and manual prices never give a day change.",
+    "Mutual funds now show a day change: the app fetches the last two weeks of NAVs, so the previous NAV is known (used only when it is at most 7 days older). When the market is closed the Home figures say \"Last session\" instead of \"Today\", and stocks with no known move are left out of advances / declines and movers.",
+    "Matured FDs are never closed on their own: they stay listed with a MATURED badge and keep counting in net worth (at the maturity value) and in every FD total until you tap \"Mark redeemed\" or \"Renewed\"."
   ],
   "history": [
+    {
+      "version": "2.14.5",
+      "notes": [
+        "Day change fixed: a missing previous close or NAV (saved as empty in the price cache) no longer counts the whole holding value as today's gain. Only a real previous price counts; a move over ±25% for a stock or ±15% for a fund is treated as bad data and left out (⚠ shown); statement and manual prices never give a day change.",
+        "Mutual funds now show a day change: the app fetches the last two weeks of NAVs, so the previous NAV is known (used only when it is at most 7 days older). When the market is closed the Home figures say \"Last session\" instead of \"Today\", and stocks with no known move are left out of advances / declines and movers.",
+        "Matured FDs are never closed on their own: they stay listed with a MATURED badge and keep counting in net worth (at the maturity value) and in every FD total until you tap \"Mark redeemed\" or \"Renewed\"."
+      ]
+    },
     {
       "version": "2.14.4",
       "notes": [

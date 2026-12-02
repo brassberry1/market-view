@@ -1,8 +1,15 @@
-# Dugar MarketView (web app) v2.14.4
+# Dugar MarketView (web app) v2.14.5
 
 **Dugar MarketView** · Dugar Family
 
 Family portfolio tracker (stocks, MFs, FDs, PPF/EPF/NPS…). Static PWA: all data stays in the browser on the device; optional account (2.9.0) keeps an encrypted copy in the user's own Google Drive (no server).
+
+## New in 2.14.5
+
+- **Day change guards:** `Core.dayMove(qty, price, prev, sign, maxPct)` counts a move only when price and previous close / NAV are positive finite numbers (JSON-cached `NaN` comes back as `null`, which `isFinite` / `isNaN` read as 0) and the move is within ±`Core.DAY_PCT_MAX` (25%, stocks) / ±`Core.MF_DAY_PCT_MAX` (15%, funds) of the previous value; otherwise the holding adds 0, `m.dayKnown` is false and an implausible move is flagged (`dayFlag`). Statement / manual prices never give a day change. `Analytics.aggregateStocks` sets `dayPct` to `NaN` for unknown moves, so they are not advances, declines, unchanged or movers.
+- **MF previous NAV:** `fetchNav` asks mfapi for `?startDate=&endDate=` (last 14 days, IST) and falls back to `/latest`; `Core.parseMfLatest` sorts rows by date and keeps `prevNav` / `prevDate` only when the previous NAV is at most 7 days older. A cached AMFI / `/latest` NAV is used as the previous NAV within 7 days.
+- **Last session:** while NSE is closed the Home hero, summaries, person / folder figures and movers say "Last session" instead of "Today".
+- **FDs:** a matured FD is never closed automatically: it stays listed with a MATURED badge and counts in net worth (maturity value) and every FD total (Analysis › FDs too) until *Mark redeemed* or *Renewed*. `Core.fdRedeemed(h)` accepts `fdStatus` `'closed'` (stored value) and `'redeemed'`; only maturing-soon lists and the calendar export skip matured FDs. Tests: `node tests/lastsession.test.js`.
 
 ## New in 2.14.4
 
