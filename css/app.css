@@ -894,9 +894,7 @@ body.layout-compact .drawer-nav button { padding: 9px 12px; font-size: 14px; }
 }
 
 /* ---------- 2.14.4: bull & bear cover opening ---------- */
-/* The stage keeps the picture's 768 x 1376 shape at full screen height: on phones it fills the screen and only the
-   side edges are cropped (like object-fit: cover, centred on the heads); on wide / short screens the whole picture
-   shows on #111. The title is placed inside the stage, so it always sits in the dark band under "FACTOR 68". */
+/* Keep the portrait cover centred on phones; on desktop it fills the viewport. The title stays over the cover's dark band. */
 .splash { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer;
   background: #111; color: #f3e2b5; transition: opacity .4s ease, visibility .4s; animation: splashAuto .45s ease 7.2s forwards; }
 .splash.out { opacity: 0; visibility: hidden; pointer-events: none; }
@@ -908,7 +906,7 @@ body.layout-compact .drawer-nav button { padding: 9px 12px; font-size: 14px; }
 @media (min-aspect-ratio: 768 / 1376) {
   .splash-stage picture { -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); }
 }
-.splash-title { position: absolute; left: 0; right: 0; top: 86.6%; display: flex; flex-direction: column; align-items: center; text-align: center; pointer-events: none;
+.splash-title { position: absolute; left: 0; right: 0; top: 83.6%; display: flex; flex-direction: column; align-items: center; text-align: center; pointer-events: none;
   font-family: Cinzel, "Trajan Pro", "Cormorant Garamond", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif; font-weight: 600; text-transform: uppercase; line-height: 1.05; white-space: nowrap; }
 .splash-l1 { font-size: min(3.2vh, 7.4vw); font-size: min(3.2cqh, 7.4vw); letter-spacing: .14em; padding-left: .14em; }
 .splash-l2 { font-size: min(2.2vh, 5vw); font-size: min(2.2cqh, 5vw); letter-spacing: .42em; padding-left: .42em; }
@@ -925,6 +923,11 @@ body.layout-compact .drawer-nav button { padding: 9px 12px; font-size: 14px; }
   font-size: 12px; letter-spacing: .08em; opacity: 0; animation: splashFade .6s ease-out 2.6s forwards; }
 /* short screens (phone in landscape): the title fills the bottom band, so the hint moves to the top-right corner */
 @media (max-height: 520px) { .splash-skip { left: auto; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; text-align: right; } }
+@media (min-width: 700px) {
+  .splash-stage { width: 100vw; aspect-ratio: auto; }
+  .splash-stage picture { -webkit-mask-image: none; mask-image: none; }
+  .splash-title { top: calc(100cqh - 29.4cqw); }
+}
 @keyframes splashCover { from { opacity: 0; transform: scale(1.06); filter: brightness(.6); } 14% { opacity: 1; } to { opacity: 1; transform: scale(1); filter: none; } }
 @keyframes splashLetter { from { opacity: 0; transform: translateY(.55em); filter: blur(3px); } to { opacity: 1; transform: none; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .85)) drop-shadow(0 -1px 0 rgba(255, 236, 180, .18)); } }
 @keyframes splashShimmer { 0% { background-position: 160% 0, 0 0; } 55%, 100% { background-position: -60% 0, 0 0; } }

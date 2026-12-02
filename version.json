@@ -1,11 +1,17 @@
 {
-  "version": "2.14.6",
+  "version": "2.14.7",
   "notes": [
-    "Sovereign Gold Bonds (SGBs) and bonds are now their own asset types, each with its own screen (Menu › Sovereign Gold Bonds / Bonds), its own share in the net worth split and asset allocation, and its own section in the PDF statements. The screens show on their own when you hold an SGB or bond; otherwise tick Settings › SGBs & bonds › Show SGBs / Show Bonds. \"Add SGB\" and \"Add bond\" are always in the + menu and in Add investment.",
-    "SGB: series, grams, issue price, issue date and maturity (issue + 8 years), with the 2.5% a year interest paid half-yearly: interest received so far and the next payout are shown. Value = live NSE / BSE price of the SGB symbol (e.g. SGBFEB32IV) when it loads, else your price per gram, else the issue price. Bond / NCD / G-sec / T-bill: face value, quantity, purchase price, coupon %, frequency and maturity, with accrued coupon and next coupon; value = live price for a listed bond, else your price, else face value. Matured SGBs and bonds keep counting in net worth until you tap \"Mark redeemed\", like FDs.",
-    "SGBs and bonds in your holdings are found automatically: demat rows such as SGBFEB32IV, \"Sovereign Gold Bond\", government-security ISINs (IN0020…), debenture ISINs (INE…07 / 08…), \"8.30% … Tax Free Bonds 2027\", GOI, T-bill and NCD names move from Stocks (and Other › Gold entries named SGB) to SGBs / Bonds, once on this update and on every import. Normal shares, ETFs and funds (even \"Bharat Bond ETF\" or a company named … Bonds Ltd) stay where they are. Nothing is deleted: a safety copy is kept and the message offers Undo; each moved holding also has \"Move back to stocks\"."
+    "Statement imports now auto-map purchase date, ISIN, BSE code, statement unrealised P&L and realised P&L from headers. Imported realised P&L appears on each holding and in Reports › Realised P&L, and is kept separate from net worth.",
+    "The startup cover now places its title higher on phones and fills the desktop viewport with the same image."
   ],
   "history": [
+    {
+      "version": "2.14.7",
+      "notes": [
+        "Statement imports now auto-map purchase date, ISIN, BSE code, statement unrealised P&L and realised P&L from headers. Imported realised P&L appears on each holding and in Reports › Realised P&L, and is kept separate from net worth.",
+        "The startup cover now places its title higher on phones and fills the desktop viewport with the same image."
+      ]
+    },
     {
       "version": "2.14.6",
       "notes": [

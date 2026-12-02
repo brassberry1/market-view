@@ -857,9 +857,10 @@
   }
 
   var FIELD_ALIASES = {
-    symbol: ['symbol', 'nse code', 'stock code', 'security code', 'scrip id', 'trading symbol', 'tradingsymbol', 'scrip', 'scrip code', 'ticker', 'stock symbol', 'nse symbol', 'bse code', 'instrument', 'stock'],
+    symbol: ['symbol', 'nse code', 'stock code', 'security code', 'scrip id', 'trading symbol', 'tradingsymbol', 'scrip', 'scrip code', 'ticker', 'stock symbol', 'nse symbol', 'instrument', 'stock'],
     name: ['name', 'scrip name', 'scrip description', 'security description', 'instrument name', 'company', 'company name', 'security', 'security name', 'stock name', 'scheme', 'scheme name', 'fund', 'fund name', 'description', 'isin description', 'particulars'],
     isin: ['isin', 'isin code', 'isin no', 'isin number'],
+    bseCode: ['bse code', 'bse scrip code', 'bse scrip id'],
     folio: ['folio', 'folio no', 'folio no.', 'folio number', 'folio num', 'folio id', 'account folio'],
     qty: ['qty', 'quantity', 'current qty', 'quantity held', 'holding qty', 'net balance', 'closing balance', 'closing qty', 'total quantity', 'settled qty', 'dp qty', 'demat qty', 'qty.', 'shares', 'no of shares', 'no. of shares', 'units', 'balance', 'current bal', 'free bal', 'holding', 'holdings', 'quantity available', 'total qty', 'net qty', 'available qty', 'balance units', 'closing balance'],
     avg: ['avg rate', 'avg. rate', 'average rate', 'purchase rate', 'wap', 'weighted avg', 'weighted average price', 'cost rate', 'holding price', 'avg', 'avg.', 'avg cost', 'avg. cost', 'average cost', 'avg price', 'avg. price', 'average price', 'buy price', 'buy avg', 'buy avg.', 'cost price', 'purchase price', 'avg buy price', 'average buy price', 'buy rate', 'rate', 'avg rate', 'average'],
@@ -867,7 +868,9 @@
     ltp: ['market rate', 'closing rate', 'mkt rate', 'current rate', 'last traded price', 'previous close', 'ltp', 'cmp', 'current price', 'close', 'close price', 'closing price', 'market price', 'last price', 'nav', 'price'],
     value: ['holding value', 'total value', 'market val', 'value at cmp', 'current value', 'market value', 'cur. val', 'present value', 'value', 'valuation', 'mkt value'],
     exchange: ['exchange', 'exch', 'exch.', 'segment'],
-    date: ['date', 'acquisition date', 'allotment date', 'buy date', 'purchase date', 'trade date', 'investment date'],
+    date: ['date', 'date of purchase', 'acquisition date', 'allotment date', 'buy date', 'purchase date', 'trade date', 'investment date'],
+    statementUnrealisedPnl: ['unrealised pnl', 'unrealized pnl', 'unrealised p&l', 'unrealized p&l', 'unrealised profit', 'unrealized profit', 'unrealised profit/loss', 'unrealized profit/loss', 'unrealised gain/loss', 'unrealized gain/loss'],
+    realizedPnl: ['realised pnl', 'realized pnl', 'realised p&l', 'realized p&l', 'realised profit', 'realized profit', 'realised profit/loss', 'realized profit/loss', 'realised gain/loss', 'realized gain/loss'],
     member: ['member', 'owner', 'holder', 'account', 'family member', 'name of holder'],
     position: ['position', 'side', 'type', 'buy/sell', 'long/short']
   };
@@ -985,21 +988,24 @@
       var row = rows[i] || [], r = {};
       Object.keys(mapping).forEach(function (ci) { var f = mapping[ci]; if (f && r[f] === undefined) r[f] = row[ci]; });
       var qty = num(r.qty);
-      var label = String(r.symbol || r.name || '').trim();
+      var label = String(r.symbol || r.name || r.bseCode || r.isin || '').trim();
       if (!label || isNaN(qty) || qty === 0) continue;
       if (/^(total|grand total|sub ?total|net)/i.test(label)) continue;
       var avg = num(r.avg), inv = num(r.invested), ltp = num(r.ltp), val = num(r.value);
       if (isNaN(avg) && !isNaN(inv) && qty) avg = inv / qty;
       var d = {
-        symbol: r.symbol ? cleanSymbol(r.symbol) : '',
+        symbol: r.symbol ? cleanSymbol(r.symbol) : (r.bseCode ? cleanSymbol(r.bseCode) : ''),
         name: r.name ? String(r.name).trim() : '',
         isin: r.isin ? String(r.isin).trim() : ((label.match(ISIN_RE) || [])[1] || ''),
+        bseCode: r.bseCode ? cleanSymbol(r.bseCode) : (/^\d{6}$/.test(cleanSymbol(r.symbol)) ? cleanSymbol(r.symbol) : ''),
         qty: Math.abs(qty),
         avgPrice: isNaN(avg) ? 0 : avg,
         invested: !isNaN(inv) ? inv : (isNaN(avg) ? 0 : avg * Math.abs(qty)),
         ltp: isNaN(ltp) ? null : ltp,
-        exchange: /bse/i.test(String(r.exchange || '')) ? 'BSE' : 'NSE',
+        exchange: /bse/i.test(String(r.exchange || '')) || r.bseCode || /^\d{6}$/.test(cleanSymbol(r.symbol)) ? 'BSE' : 'NSE',
         date: r.date ? isoDate(r.date) : '',
+        statementUnrealisedPnl: num(r.statementUnrealisedPnl),
+        realizedPnl: num(r.realizedPnl),
         position: (/short|sell/i.test(String(r.position || '')) || qty < 0) ? 'short' : 'long',
         memberName: r.member ? String(r.member).trim() : '',
         folio: r.folio !== undefined && r.folio !== null ? String(r.folio).replace(/\.0+$/, '').trim() : ''
@@ -1865,7 +1871,11 @@
       e.avgPrice = tot && (e.avgPrice || d.avgPrice) ? (c1 + c2) / tot : 0;
       e.invested = (+e.invested || 0) + (+d.invested || 0);
       e.qty = tot;
+      if (d.realizedPnl !== null && d.realizedPnl !== undefined && isFinite(+d.realizedPnl)) e.realizedPnl = (+e.realizedPnl || 0) + +d.realizedPnl;
+      if (d.statementUnrealisedPnl !== null && d.statementUnrealisedPnl !== undefined && isFinite(+d.statementUnrealisedPnl)) e.statementUnrealisedPnl = (+e.statementUnrealisedPnl || 0) + +d.statementUnrealisedPnl;
+      if (!e.date && d.date) e.date = d.date;
       if (!e.isin && d.isin) e.isin = d.isin;
+      if (!e.bseCode && d.bseCode) e.bseCode = d.bseCode;
       if (!e.name && d.name) e.name = d.name;
     });
     return out;
@@ -1905,6 +1915,10 @@
         if (!near(h.qty, d.qty)) changes.push({ f: 'Qty', from: h.qty, to: d.qty });
         if (+d.avgPrice > 0 && !near(h.avgPrice, d.avgPrice)) changes.push({ f: 'Avg', from: h.avgPrice, to: d.avgPrice });
       }
+      if (d.date && h.buyDate !== d.date) changes.push({ f: 'Purchase date', from: h.buyDate, to: d.date });
+      if (d.realizedPnl !== null && d.realizedPnl !== undefined && !near(h.realizedPnl, d.realizedPnl)) changes.push({ f: 'Realised P&L', from: h.realizedPnl, to: d.realizedPnl });
+      if (d.statementUnrealisedPnl !== null && d.statementUnrealisedPnl !== undefined && !near(h.statementUnrealisedPnl, d.statementUnrealisedPnl)) changes.push({ f: 'Statement unrealised P&L', from: h.statementUnrealisedPnl, to: d.statementUnrealisedPnl });
+      if (d.bseCode && h.bseCode !== d.bseCode) changes.push({ f: 'BSE code', from: h.bseCode, to: d.bseCode });
       (changes.length ? out.updated : out.unchanged).push(changes.length ? { h: h, d: d, changes: changes } : { h: h, d: d });
     });
     pool.forEach(function (h) { if (!used[h.id]) out.removed.push(h); });
