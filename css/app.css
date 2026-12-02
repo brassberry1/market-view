@@ -369,6 +369,7 @@ body.drawer-open .drawer { transform: none; }
 .drawer-foot { margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .drawer-foot .hint { text-align: center; }
 .drawer-foot [hidden] { display: none; }
+#tabbar [data-tab][hidden] { display: none !important; } /* 2.14.6: SGBs / Bonds until held or ticked */
 /* sheets: bottom sheet on phones */
 .sheet-wrap { position: fixed; inset: 0; z-index: 80; background: rgba(8, 12, 24, .45); display: flex; align-items: flex-end; justify-content: center; animation: bgin .2s ease-out; }
 .sheet-wrap.closing { animation: bgout .17s ease-in forwards; }
