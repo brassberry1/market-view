@@ -1,8 +1,13 @@
-# Dugar MarketView (web app) v2.14.6
+# Dugar MarketView (web app) v2.14.7
 
 **Dugar MarketView** · Dugar Family
 
 Family portfolio tracker (stocks, MFs, FDs, PPF/EPF/NPS…). Static PWA: all data stays in the browser on the device; optional account (2.9.0) keeps an encrypted copy in the user's own Google Drive (no server).
+
+## New in 2.14.7
+
+- **Statement import mapping:** purchase date, ISIN, BSE code, statement unrealised P&L and realised P&L are picked up from statement headers and can be reviewed during import. Realised P&L appears on the holding and in Reports › Realised P&L, separate from net worth.
+- **Opening cover:** the title sits higher on phones, and the same cover image fills the desktop viewport.
 
 ## New in 2.14.6
 

@@ -6,7 +6,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
   var STATE_KEY = 'fp_state_v1', CACHE_KEY = 'fp_cache_v1';
-  var APP_VERSION = '2.14.6';
+  var APP_VERSION = '2.14.7';
   var APP_NAME = 'Dugar MarketView', APP_FAMILY = 'Dugar Family';
   var Bridge = window.AndroidBridge || null;
   // Web build: no native bridge, so HTTP goes through js/net.js (CORS relays, queue, cache)
@@ -266,6 +266,7 @@
   function bseCode(h) {
     CACHE.bse = CACHE.bse || {};
     var key = exSym(h);
+    if (/^\d{6}$/.test(C.cleanSymbol(h.bseCode || ''))) return Promise.resolve(C.cleanSymbol(h.bseCode));
     if (/^\d{6}$/.test(key)) return Promise.resolve(key);
     if (CACHE.bse[key]) return Promise.resolve(CACHE.bse[key]);
     var q = h.isin || key;
@@ -1476,13 +1477,13 @@
 
   // ---------------- reports tab ----------------
   var rpSec = 'summary';
-  var RP_SECTIONS = [['summary', 'Portfolios'], ['heatmaps', 'Heatmaps'], ['movers', 'Gainers / losers'], ['volume', 'Volume'], ['dayrange', 'Day high / low'], ['w52', '52-week'], ['ath', 'All-time high / low'], ['nonperf', 'Non-performers'], ['biggest', 'Biggest holdings'], ['events', 'Events & dividends'], ['share', 'Shareholding'], ['mfbroker', '🧺 MF by broker'], ['newlist', '🆕 New listings'], ['nottrading', '💤 Not trading'], ['insights', 'Insights']];
+  var RP_SECTIONS = [['summary', 'Portfolios'], ['realised', 'Realised P&L'], ['heatmaps', 'Heatmaps'], ['movers', 'Gainers / losers'], ['volume', 'Volume'], ['dayrange', 'Day high / low'], ['w52', '52-week'], ['ath', 'All-time high / low'], ['nonperf', 'Non-performers'], ['biggest', 'Biggest holdings'], ['events', 'Events & dividends'], ['share', 'Shareholding'], ['mfbroker', '🧺 MF by broker'], ['newlist', '🆕 New listings'], ['nottrading', '💤 Not trading'], ['insights', 'Insights']];
   // 2.11.0: every report (Reports + Analysis) as a destination for the side menu, the side panel and search
   var RP_META = { summary: ['📋', 'Portfolio summary', 'Portfolios', 'portfolio summary folders'], heatmaps: ['🟩', 'Heatmaps', 'Heatmap', 'heatmap treemap indices'],
     movers: ['🚀', 'Top movers · gainers / losers', 'Movers', 'moving shares gainers losers top movers today'], volume: ['📊', 'Volume · shockers, high, low', 'Volume', 'volume shockers high volume average turnover'],
     dayrange: ['↕️', 'Day high / low', 'Day range', 'intraday range'], w52: ['📈', '52-week high / low', '52-week', '52 week high low 52w near'], ath: ['🏔️', 'All-time high / low', 'ATH / ATL', 'all time high low ath atl'],
     nonperf: ['📉', 'Non-performers', 'Losers', 'non performing below cost loss'], biggest: ['🥇', 'Biggest holdings', 'Biggest', 'largest concentration weight'], events: ['📅', 'Events & dividends', 'Events', 'results board meeting dividend bonus split'],
-    share: ['🧾', 'Shareholding', 'Holding %', 'promoter fii dii shareholding pattern'], mfbroker: ['🧺', 'Mutual funds by broker', 'MF broker', 'mutual fund broker platform distributor angel zerodha coin ifa planet cams kfintech'],
+    share: ['🧾', 'Shareholding', 'Holding %', 'promoter fii dii shareholding pattern'], realised: ['💰', 'Realised P&L', 'Realised P&L', 'realised realized profit loss sold holdings'], mfbroker: ['🧺', 'Mutual funds by broker', 'MF broker', 'mutual fund broker platform distributor angel zerodha coin ifa planet cams kfintech'],
     newlist: ['🆕', 'New listings', 'New listings', 'ipo listing'], nottrading: ['💤', 'Not trading', 'Not trading', 'suspended delisted unlisted no price'], insights: ['💡', 'Insights', 'Insights', 'flags alerts'] };
   var AN_META = { sector: ['🏭', 'Sector-wise', 'Sectors'], industry: ['🔧', 'Industry', 'Industry'], mcap: ['📏', 'Market cap split', 'Mkt cap'], conc: ['🎯', 'Concentration', 'Concentr.'], mix: ['🧩', 'Asset mix', 'Asset mix'], fd: ['🏦', 'FD ladder', 'FD ladder'], income: ['💰', 'Income', 'Income'], tax: ['🧾', 'Tax view', 'Tax view'] };
   function reportDests() {
@@ -1546,6 +1547,17 @@
       var foot = '<td><b>Total</b></td><td class="num hide-sm">' + T.count + '</td><td class="num hide-sm">' + money(T.invested) + '</td><td class="num"><b>' + money(T.value) + '</b></td><td class="num hide-sm ' + cls(T.pnl) + '">' + moneyS(T.pnl) + '</td><td class="num ' + cls(T.pnl) + '">' + C.fmtPct(T.pnlPct) + '</td><td class="num hide-sm ' + cls(T.day) + '">' + moneyS(T.day) + '</td><td class="num ' + cls(T.day) + '">' + C.fmtPct(T.dayPct) + '</td>';
       body = '<div class="card wide"><h3>Portfolio summary <span class="muted small">tap a portfolio for its full report</span></h3>' + tableHtml('pf', cols, P, { sort: 'v', rowAttr: function (p) { return ' data-pf="' + esc(p.id) + '"'; }, foot: foot }) + '</div>';
       body += '<div class="card"><h3>Value by portfolio</h3>' + barsHtml(P.slice().sort(function (a, b) { return b.value - a.value; }).map(function (p) { return { label: p.name, value: p.value, color: p.color, sub: C.fmtPct(p.pnlPct), attr: ' data-pf="' + esc(p.id) + '"' }; })) + '</div>';
+    } else if (sec === 'realised') {
+      var realisedRows = t.rows.filter(function (r) { return hasImportedPnl(r.h, 'realizedPnl'); }).sort(function (a, b) { return (+b.h.realizedPnl || 0) - (+a.h.realizedPnl || 0); });
+      var realisedTotal = realisedRows.reduce(function (sum, r) { return sum + (+r.h.realizedPnl || 0); }, 0);
+      body = '<div class="card"><h3>Realised profit / loss <span class="muted small">' + realisedRows.length + ' holdings</span></h3><div class="kpi"><small>Total realised P&amp;L</small><b class="' + cls(realisedTotal) + '">' + moneyS(realisedTotal) + '</b></div><p class="hint">Imported from statement headers. This is shown separately and is not added to current value or net worth.</p></div>';
+      body += '<div class="card wide">' + tableHtml('realised', [
+        { k: 'name', label: 'Holding', v: function (r) { return r.name.toLowerCase(); }, td: function (r) { return '<td class="nm"><b>' + esc(r.name) + '</b><small>' + esc(r.h.symbol || r.h.schemeCode || r.h.isin || '') + '</small></td>'; } },
+        { k: 'member', label: 'Folder', v: function (r) { return r.member; }, td: function (r) { return '<td>' + esc(r.member) + '</td>'; } },
+        { k: 'date', label: 'Purchase date', v: function (r) { return r.h.buyDate || ''; }, td: function (r) { return '<td>' + (r.h.buyDate ? C.fmtDate(r.h.buyDate) : '—') + '</td>'; } },
+        { k: 'realized', label: 'Realised P&amp;L', num: 1, v: function (r) { return +r.h.realizedPnl; }, td: function (r) { return '<td class="num ' + cls(+r.h.realizedPnl) + '">' + moneyS(+r.h.realizedPnl) + '</td>'; } },
+        { k: 'statementUnrealised', label: 'Statement unrealised P&amp;L', num: 1, v: function (r) { return hasImportedPnl(r.h, 'statementUnrealisedPnl') ? +r.h.statementUnrealisedPnl : NaN; }, td: function (r) { return '<td class="num">' + (hasImportedPnl(r.h, 'statementUnrealisedPnl') ? moneyS(+r.h.statementUnrealisedPnl) : '—') + '</td>'; } }
+      ], realisedRows, { sort: 'realized', dir: 'desc', rowAttr: function (r) { return ' data-id="' + esc(r.id) + '"'; }, empty: 'No realised P&amp;L imported yet. Map the statement’s Realised P&amp;L column during import.' }) + '</div>';
     } else if (sec === 'heatmaps') {
       body = '<div class="card wide"><h3>My holdings heatmap <span class="muted small">size = current value · colour = today\'s % change' + (isScoped() ? ' · ' + esc(scopeName()) : ' · whole family (use the filter above)') + '</span></h3><div class="treemap big" id="rpTmap"></div>' +
         '<div class="heat-legend"><span>-4%</span><i></i><span>+4%</span></div></div>' + indicesCard('wide');
@@ -1891,6 +1903,7 @@
     }).join('') + '</div>';
   }
 
+  function hasImportedPnl(h, key) { return h[key] !== undefined && h[key] !== null && h[key] !== '' && isFinite(+h[key]); }
   function rowHtml(r, mode) {
     var icon = CLASS_ICON[r.cls] || '💼';
     var right;
@@ -1900,9 +1913,11 @@
     if (r.type === 'stock') badge += priceTag(r.m.priceSource);
     var day = (r.type === 'stock' || r.type === 'mf') && r.m.hasPrice && r.m.priceSource !== 'file' && r.m.priceSource !== 'manual' && mode !== 'day' ? ' · <span class="' + cls(r.dayChange) + '">' + C.fmtPct(r.dayChangePct) + ' today</span>' : '';
     var price = r.type === 'stock' && r.m.hasPrice ? ' · ' + C.fmtINR(r.m.price) + ' ' + srcTag(CACHE.quotes[C.yahooSymbol(r.h.symbol, r.h.exchange)]) : (r.type === 'mf' && r.m.hasPrice ? ' · NAV ' + C.fmtNum(r.m.price, 4) : '');
+    var statementPnl = hasImportedPnl(r.h, 'statementUnrealisedPnl') ? '<div class="li-sub">Statement unrealised P&amp;L ' + moneyS(+r.h.statementUnrealisedPnl) + '</div>' : '';
+    var realised = hasImportedPnl(r.h, 'realizedPnl') ? '<small class="' + cls(+r.h.realizedPnl) + '">Realised ' + moneyS(+r.h.realizedPnl) + '</small>' : '';
     return '<div class="list-item' + (r.type === 'mf' ? ' mf-holding-row' : '') + '" data-id="' + esc(r.id) + '"><div class="avatar" style="background:' + (CLASS_COLOR[r.cls] || '#999') + '22;font-size:18px">' + icon + '</div>' +
-      '<div class="grow"><div class="li-title' + (r.type === 'mf' ? ' mf-holding-name' : '') + '">' + esc(r.name) + badge + '</div><div class="li-sub">' + esc(memberFilter ? '' : r.member + ' · ') + esc(r.sub) + (r.type === 'mf' ? (mfPlatformOf(r.h) ? ' · <span class="mf-plat">via ' + esc(mfPlatformOf(r.h)) + '</span>' : '') : (r.h.source && r.h.source !== 'Manual' ? ' · ' + esc(r.h.source) : '')) + '</div>' + (price || day ? '<div class="li-sub">' + price.replace(/^ · /, '') + day + '</div>' : '') + '</div>' +
-      '<div class="li-right">' + right + '</div></div>';
+      '<div class="grow"><div class="li-title' + (r.type === 'mf' ? ' mf-holding-name' : '') + '">' + esc(r.name) + badge + '</div><div class="li-sub">' + esc(memberFilter ? '' : r.member + ' · ') + esc(r.sub) + (r.type === 'mf' ? (mfPlatformOf(r.h) ? ' · <span class="mf-plat">via ' + esc(mfPlatformOf(r.h)) + '</span>' : '') : (r.h.source && r.h.source !== 'Manual' ? ' · ' + esc(r.h.source) : '')) + '</div>' + (price || day ? '<div class="li-sub">' + price.replace(/^ · /, '') + day + '</div>' : '') + statementPnl + '</div>' +
+      '<div class="li-right">' + right + realised + '</div></div>';
   }
 
   function bindCommon(el) {
@@ -2041,6 +2056,7 @@
           { k: 'invested', label: 'Invested', num: 1, v: function (r) { return r.invested; }, td: function (r) { return '<td class="num">' + money(r.type === 'stock' ? r.m.exposure : r.invested) + '</td>'; } },
           { k: 'value', label: 'Value', num: 1, v: function (r) { return r.value; }, td: function (r) { return '<td class="num"><b>' + money(r.type === 'stock' && r.h.position === 'short' ? r.m.marketValue : r.value) + '</b></td>'; } },
           { k: 'pnl', label: 'P&amp;L', num: 1, v: function (r) { return r.pnl; }, td: function (r) { return '<td class="num ' + cls(r.pnl) + '">' + moneyS(r.pnl) + '</td>'; } },
+          { k: 'realized', label: 'Realised P&amp;L', num: 1, v: function (r) { return hasImportedPnl(r.h, 'realizedPnl') ? +r.h.realizedPnl : NaN; }, td: function (r) { return '<td class="num ' + (hasImportedPnl(r.h, 'realizedPnl') ? cls(+r.h.realizedPnl) : '') + '">' + (hasImportedPnl(r.h, 'realizedPnl') ? moneyS(+r.h.realizedPnl) : '—') + '</td>'; } },
           { k: 'pnlPct', label: 'P&amp;L %', num: 1, v: function (r) { return r.pnlPct; }, td: function (r) { return fmtPctCell(r.pnlPct, 60); } }
         ], rows, { sort: 'value', rowAttr: function (r) { return ' data-id="' + esc(r.id) + '"'; } }) + '</div>';
         h += '<p class="hint">Click a column to sort. Short positions add only their unrealised P&amp;L to net worth; the amount shown is market exposure.</p>';
@@ -2537,7 +2553,7 @@
         var q = CACHE.quotes[ys];
         var r = C.holdingRow(h, { members: S.members, quotes: CACHE.quotes, navs: CACHE.navs });
         var m = r.m;
-        var x = '<div class="card"><div class="row between"><div><div class="muted small">' + esc(ys) + ' · ' + esc(h.exchange || 'NSE') + (h.position === 'short' ? ' · <span class="badge short">SHORT</span>' : '') + '</div>';
+        var x = '<div class="card"><div class="row between"><div><div class="muted small">' + esc(ys) + ' · ' + esc(h.exchange || 'NSE') + (h.isin ? ' · ISIN ' + esc(h.isin) : '') + (h.bseCode ? ' · BSE ' + esc(h.bseCode) : '') + (h.position === 'short' ? ' · <span class="badge short">SHORT</span>' : '') + '</div>';
         x += '<div style="font-size:28px;font-weight:800;margin-top:4px">' + (m.hasPrice ? C.fmtINR(m.price) : '—') + '</div>';
         if (q && q.prevClose > 0 && q.price > 0) x += '<div class="' + cls(q.price - q.prevClose) + '" style="font-weight:600">' + sgn(q.price - q.prevClose, function (v) { return C.fmtNum(v, 2); }) + ' (' + C.fmtPct((q.price - q.prevClose) / q.prevClose * 100) + ') today</div>';
         x += '<div class="psrc">' + (q ? srcTag(q) + (q.src === 'yahoo' || !q.src ? ' <span class="muted">Yahoo Finance may be delayed ~15 min</span>' : '') + (q.stale ? ' · <span class="warn-t">last known (refresh failed)</span>' : '') : '<span class="warn-t">No price yet: valued at cost</span>') + '</div>';
@@ -2549,6 +2565,8 @@
         if (!o.group) x += '<div><small>Quantity</small><b>' + C.fmtNum(h.qty, 4) + '</b></div><div><small>Avg ' + (h.position === 'short' ? 'sell' : 'buy') + ' price</small><b>' + C.fmtINR(h.avgPrice) + '</b></div>';
         if (!o.group) x += '<div><small>' + (h.position === 'short' ? 'Exposure at entry' : 'Invested') + '</small><b>' + C.fmtINR(m.exposure, 0) + '</b></div><div><small>Market value</small><b>' + C.fmtINR(m.marketValue, 0) + '</b></div>';
         if (!o.group) x += '<div><small>Unrealised P&amp;L</small><b class="' + cls(m.pnl) + '">' + sgn(m.pnl, function (v) { return C.fmtINR(v, 0); }) + ' (' + C.fmtPct(m.pnlPct) + ')</b></div><div><small>' + dayWord() + ' P&amp;L</small><b class="' + cls(m.dayChange) + '">' + sgn(m.dayChange, function (v) { return C.fmtINR(v, 0); }) + '</b></div>';
+        if (!o.group && hasImportedPnl(h, 'realizedPnl')) x += '<div><small>Realised P&amp;L</small><b class="' + cls(+h.realizedPnl) + '">' + sgn(+h.realizedPnl, function (v) { return C.fmtINR(v, 0); }) + '</b></div>';
+        if (!o.group && hasImportedPnl(h, 'statementUnrealisedPnl')) x += '<div><small>Statement unrealised P&amp;L</small><b class="' + cls(+h.statementUnrealisedPnl) + '">' + sgn(+h.statementUnrealisedPnl, function (v) { return C.fmtINR(v, 0); }) + '</b></div>';
         if (!o.group) x += '<div><small>Member</small><b>' + esc(r.member) + '</b></div><div><small>Buy date</small><b>' + (h.buyDate ? C.fmtDate(h.buyDate) : '—') + '</b></div>';
         if (!o.group) x += '</div></div>';
         if (q) {
@@ -3163,7 +3181,7 @@
     // 2.14.2: account details read from the statement (holder, BO ID, DP, address, phone…): Create / Fill ticks at the top
     var acct = openAcct(res);
     if (acct && acct.mid === '__new') defaultMember = '__stmt';
-    var FIELDS = [['', '— ignore —'], ['symbol', 'Symbol'], ['name', 'Name'], ['isin', 'ISIN'], ['folio', 'Folio no.'], ['qty', 'Quantity / units'], ['avg', 'Avg price'], ['invested', 'Invested amount'], ['ltp', 'Current price'], ['value', 'Current value'], ['exchange', 'Exchange'], ['date', 'Date'], ['member', 'Member'], ['position', 'Long/short']];
+    var FIELDS = [['', '— ignore —'], ['symbol', 'Symbol'], ['name', 'Name'], ['isin', 'ISIN'], ['bseCode', 'BSE code'], ['folio', 'Folio no.'], ['qty', 'Quantity / units'], ['avg', 'Avg price'], ['invested', 'Invested amount'], ['ltp', 'Current price'], ['value', 'Current value'], ['date', 'Purchase date'], ['statementUnrealisedPnl', 'Unrealised P&L (statement)'], ['realizedPnl', 'Realised P&L'], ['exchange', 'Exchange'], ['member', 'Member'], ['position', 'Long/short']];
     openSheet('Review import' + (res.fileName ? ' · ' + res.fileName : ''), function (body, entry) {
       function draw() {
         var x = '<div class="hint" style="margin-bottom:10px">Source: ' + esc(res.source) + ' · ' + drafts.length + ' rows found. Check every row before saving: fix symbols, quantities and prices, untick rows to skip.</div>';
@@ -3188,18 +3206,22 @@
         x += fld('How to import', '<div class="seg" id="p_mode"><button type="button" data-v="sync" class="' + (mode === 'sync' ? 'on' : '') + '">Sync (replace this source)</button><button type="button" data-v="add" class="' + (mode === 'add' ? 'on' : '') + '">Add only</button></div>');
         x += '<p class="hint" style="margin:0">' + (mode === 'sync' ? 'Sync makes this folder match the file for this source: sold holdings are removed, quantities / avg prices updated, new ones added. Holdings from other brokers are not touched. You will see a preview first.' : 'Add only: rows are added; nothing is removed or updated.') + '</p></div>';
         x += '<div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><button class="btn sm ghost" id="p_resolve">🔎 Find symbols / scheme codes online</button><button class="btn sm ghost" id="p_addrow">+ Row</button><button class="btn sm ghost" id="p_all">Toggle all</button></div>';
-        x += '<div class="tbl-wrap cardwrap"><table class="tbl cardify edit"><thead><tr><th>✓</th><th>Type</th><th>Symbol / code</th><th>Name</th><th>Qty / units</th><th>Avg price</th><th>Exch</th><th>Side</th><th>Folio</th><th>Date</th></tr></thead><tbody>';
+        x += '<div class="tbl-wrap cardwrap"><table class="tbl cardify edit"><thead><tr><th>✓</th><th>Type</th><th>Symbol / code</th><th>ISIN</th><th>BSE code</th><th>Name</th><th>Qty / units</th><th>Avg price</th><th>Exch</th><th>Side</th><th>Folio</th><th>Purchase date</th><th>Statement unrealised</th><th>Realised P&amp;L</th></tr></thead><tbody>';
         drafts.forEach(function (d, i) {
           x += '<tr class="' + (d.include ? '' : 'off') + '" data-r="' + i + '"><td class="ck" data-label="Include"><input type="checkbox" data-k="include"' + (d.include ? ' checked' : '') + '></td>';
           x += '<td data-label="Type"><select data-k="type"><option value="stock"' + (d.type === 'stock' ? ' selected' : '') + '>Stock</option><option value="mf"' + (d.type === 'mf' ? ' selected' : '') + '>MF</option></select></td>';
           x += '<td data-label="Symbol / code"><input data-k="' + (d.type === 'mf' ? 'schemeCode' : 'symbol') + '" value="' + esc(d.type === 'mf' ? (d.schemeCode || '') : d.symbol) + '" placeholder="' + esc(d.msId || d.isin || '') + '" style="min-width:100px">' + (d.msId ? '<small class="muted">fund code ' + esc(d.msId) + (d.schemeCode ? '' : ' · scheme looked up') + '</small>' : '') + onlineBadge(d) + '</td>';
+          x += '<td data-label="ISIN"><input data-k="isin" value="' + esc(d.isin || '') + '" style="min-width:120px"></td>';
+          x += '<td data-label="BSE code"><input data-k="bseCode" value="' + esc(d.bseCode || '') + '" style="min-width:80px"></td>';
           x += '<td data-label="Name" class="wide-cell"><input data-k="name" value="' + esc(d.name) + '" style="min-width:150px"></td>';
           x += '<td data-label="Qty / units"><input data-k="qty" type="number" step="any" value="' + esc(d.qty) + '"></td>';
           x += '<td data-label="Avg price"><input data-k="avgPrice" type="number" step="any" value="' + esc(d.avgPrice || '') + '" placeholder="' + (d.ltp ? 'LTP ' + d.ltp : '') + '"></td>';
           x += '<td data-label="Exch"><select data-k="exchange"><option' + (d.exchange !== 'BSE' ? ' selected' : '') + '>NSE</option><option' + (d.exchange === 'BSE' ? ' selected' : '') + '>BSE</option></select></td>';
           x += '<td data-label="Side"><select data-k="position"><option value="long"' + (d.position !== 'short' ? ' selected' : '') + '>Long</option><option value="short"' + (d.position === 'short' ? ' selected' : '') + '>Short</option></select></td>';
           x += '<td data-label="Folio">' + (d.type === 'mf' ? '<input data-k="folio" value="' + esc(d.folio || '') + '" placeholder="folio no." style="min-width:90px">' : '<span class="muted">—</span>') + '</td>';
-          x += '<td data-label="Date"><input data-k="date" type="date" value="' + esc(d.date) + '"></td></tr>';
+          x += '<td data-label="Purchase date"><input data-k="date" type="date" value="' + esc(d.date) + '"></td>';
+          x += '<td data-label="Statement unrealised P&amp;L"><input data-k="statementUnrealisedPnl" type="number" step="any" value="' + esc(d.statementUnrealisedPnl !== null && d.statementUnrealisedPnl !== undefined && isFinite(+d.statementUnrealisedPnl) ? d.statementUnrealisedPnl : '') + '"></td>';
+          x += '<td data-label="Realised P&amp;L"><input data-k="realizedPnl" type="number" step="any" value="' + esc(d.realizedPnl !== null && d.realizedPnl !== undefined && isFinite(+d.realizedPnl) ? d.realizedPnl : '') + '"></td></tr>';
         });
         x += '</tbody></table></div>';
         if (!drafts.length) x += '<div class="card hint">No holding rows recognised automatically.' + (res.rawText ? ' Text extracted from the file is shown below; you can copy lines into the Paste box, or map columns above.' : '') + '</div>';
@@ -3217,7 +3239,7 @@
             inpEl.onchange = function () {
               var k = inpEl.getAttribute('data-k');
               if (k === 'include') { d.include = inpEl.checked; tr.classList.toggle('off', !d.include); updateCount(); return; }
-              d[k] = (k === 'qty' || k === 'avgPrice') ? +inpEl.value : inpEl.value;
+              d[k] = (k === 'qty' || k === 'avgPrice') ? +inpEl.value : ((k === 'realizedPnl' || k === 'statementUnrealisedPnl') ? (inpEl.value === '' ? null : +inpEl.value) : inpEl.value);
               if (k === 'type') draw();
             };
           });
@@ -3230,7 +3252,7 @@
           res.table = s.rows; res.headerIdx = t.headerIdx; res.mapping = t.mapping; res.source = res.source.split(' · ')[0] + ' · ' + s.name;
           drafts = t.drafts.map(function (d) { d.include = true; return d; }); draw();
         };
-        $('#p_addrow', body).onclick = function () { drafts.push({ include: true, type: 'stock', symbol: '', name: '', qty: 0, avgPrice: 0, exchange: 'NSE', position: 'long', date: '' }); draw(); };
+        $('#p_addrow', body).onclick = function () { drafts.push({ include: true, type: 'stock', symbol: '', name: '', isin: '', bseCode: '', qty: 0, avgPrice: 0, exchange: 'NSE', position: 'long', date: '', statementUnrealisedPnl: null, realizedPnl: null }); draw(); };
         $('#p_all', body).onclick = function () { var on = !drafts.every(function (d) { return d.include; }); drafts.forEach(function (d) { d.include = on; }); draw(); };
         $('#p_resolve', body).onclick = resolveAll;
         $('#p_save', body).onclick = saveAll;
@@ -3678,10 +3700,10 @@
       $('#pasteGo', body).onclick = function () { var t = $('#pasteIn', body).value.trim(); if (!t) return toast('Paste the backup text first'); restoreText(t); };
       $('#exportCsv', body).onclick = function () {
         var t = C.summarize(S, ctx(), {});
-        var lines = [['Person', 'Folder', 'Source', 'Type', 'Name', 'Symbol/Code', 'ISIN', 'Exchange', 'Position', 'Qty/Units', 'Avg price', 'Invested', 'Current value', 'P&L', 'P&L %'].join(',')];
+        var lines = [['Person', 'Folder', 'Source', 'Type', 'Name', 'Symbol/Code', 'ISIN', 'BSE code', 'Exchange', 'Position', 'Qty/Units', 'Avg price', 'Purchase date', 'Invested', 'Current value', 'Unrealised P&L (statement)', 'Realised P&L', 'P&L', 'P&L %'].join(',')];
         t.rows.forEach(function (r) {
           var h = r.h, pp = personOf(h.memberId);
-          lines.push([pp ? pp.name : '', r.member, h.source || '', C.CLASS_LABEL[r.cls] || r.cls, r.name, h.symbol || h.schemeCode || '', h.isin || '', h.exchange || '', h.position || '', h.qty || h.units || '', h.avgPrice || '', r.type === 'stock' ? r.m.exposure.toFixed(2) : r.invested.toFixed(2), (r.type === 'stock' ? r.m.marketValue : r.value).toFixed(2), r.pnl.toFixed(2), r.pnlPct.toFixed(2)].map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','));
+          lines.push([pp ? pp.name : '', r.member, h.source || '', C.CLASS_LABEL[r.cls] || r.cls, r.name, h.symbol || h.schemeCode || '', h.isin || '', h.bseCode || '', h.exchange || '', h.position || '', h.qty || h.units || '', h.avgPrice || '', h.buyDate || '', r.type === 'stock' ? r.m.exposure.toFixed(2) : r.invested.toFixed(2), (r.type === 'stock' ? r.m.marketValue : r.value).toFixed(2), h.statementUnrealisedPnl === undefined ? '' : h.statementUnrealisedPnl, h.realizedPnl === undefined ? '' : h.realizedPnl, r.pnl.toFixed(2), r.pnlPct.toFixed(2)].map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','));
         });
         saveFile('dugar-portfolio-' + C.isoDate(new Date()) + '.csv', 'text/csv', lines.join('\n'));
       };
@@ -3960,6 +3982,8 @@
     var qty = +d.qty;
     if (d.type === 'mf') {
       var mh = { id: C.uid(), type: 'mf', memberId: memberId, schemeCode: d.schemeCode ? String(d.schemeCode) : '', name: d.name, isin: d.isin || '', units: qty, invested: +d.invested || (d.avgPrice ? d.avgPrice * qty : 0), buyDate: d.date || '', source: source };
+      if (d.realizedPnl !== null && d.realizedPnl !== undefined && isFinite(+d.realizedPnl)) mh.realizedPnl = +d.realizedPnl;
+      if (d.statementUnrealisedPnl !== null && d.statementUnrealisedPnl !== undefined && isFinite(+d.statementUnrealisedPnl)) mh.statementUnrealisedPnl = +d.statementUnrealisedPnl;
       if (d.folio) mh.folio = String(d.folio).replace(/\s+/g, '');
       if (d.msId) mh.msId = d.msId;
       var lnav = +d.ltp || (d.value && qty ? +d.value / qty : 0); if (lnav > 0) mh.lastNav = lnav;
@@ -3967,10 +3991,20 @@
     }
     var sym = C.cleanSymbol(d.symbol);
     var sh = { id: C.uid(), type: 'stock', memberId: memberId, symbol: sym, exchange: d.exchange || 'NSE', name: d.name || sym, isin: d.isin || '', qty: qty, avgPrice: +d.avgPrice || 0, buyDate: d.date || '', position: d.position === 'short' ? 'short' : 'long', source: source, lastPrice: +d.ltp || (d.value && qty ? +d.value / qty : 0) || 0, pledged: +d.pledged || 0 };
+    if (d.bseCode) sh.bseCode = C.cleanSymbol(d.bseCode);
+    if (d.realizedPnl !== null && d.realizedPnl !== undefined && isFinite(+d.realizedPnl)) sh.realizedPnl = +d.realizedPnl;
+    if (d.statementUnrealisedPnl !== null && d.statementUnrealisedPnl !== undefined && isFinite(+d.statementUnrealisedPnl)) sh.statementUnrealisedPnl = +d.statementUnrealisedPnl;
     if (d.notes) sh.notes = String(d.notes);
     // 2.14.6: a demat SGB / bond row is saved under SGBs / Bonds (same fields; "Keep as stocks" moves it back)
     var dk = C.debtKind(sh); if (dk && C.toDebt(sh, dk)) importDebtIds.push(sh.id);
     return sh;
+  }
+  function applyImportMetadata(h, d) {
+    if (!h.isin && d.isin) h.isin = d.isin;
+    if (d.date) h.buyDate = d.date;
+    if (d.bseCode) h.bseCode = C.cleanSymbol(d.bseCode);
+    if (d.realizedPnl !== null && d.realizedPnl !== undefined && isFinite(+d.realizedPnl)) h.realizedPnl = +d.realizedPnl;
+    if (d.statementUnrealisedPnl !== null && d.statementUnrealisedPnl !== undefined && isFinite(+d.statementUnrealisedPnl)) h.statementUnrealisedPnl = +d.statementUnrealisedPnl;
   }
   var importDebtIds = [];
   // groups: [{memberId, drafts}] ; source: label ; mode: 'sync' | 'add'
@@ -4030,10 +4064,10 @@
             var h = u.h, x = u.d;
             if (h.type === 'mf') { h.units = +x.qty; var inv = +x.invested || (x.avgPrice ? x.avgPrice * x.qty : 0); if (inv) h.invested = inv; }
             else { h.qty = +x.qty; if (+x.avgPrice > 0) h.avgPrice = +x.avgPrice; if (+x.ltp > 0) h.lastPrice = +x.ltp; else if (+x.value > 0 && +x.qty > 0) h.lastPrice = +x.value / +x.qty; if (x.pledged !== undefined) h.pledged = +x.pledged || 0; if (x.notes) h.notes = String(x.notes); }
-            if (!h.isin && x.isin) h.isin = x.isin; h.source = source; counts.u++;
+            applyImportMetadata(h, x); h.source = source; counts.u++;
             if (h.type === 'mf') { if (x.folio) h.folio = String(x.folio).replace(/\s+/g, ''); if (x.msId) h.msId = x.msId; if (!h.schemeCode && x.schemeCode) h.schemeCode = String(x.schemeCode); var ln = +x.ltp || (+x.value > 0 && +x.qty > 0 ? +x.value / +x.qty : 0); if (ln > 0) h.lastNav = ln; }
           });
-          d.unchanged.forEach(function (u) { u.h.source = source; if (!u.h.isin && u.d.isin) u.h.isin = u.d.isin; if (u.h.type === 'mf') { if (u.d.folio && !u.h.folio) u.h.folio = String(u.d.folio).replace(/\s+/g, ''); if (u.d.msId && !u.h.msId) u.h.msId = u.d.msId; } });
+          d.unchanged.forEach(function (u) { u.h.source = source; applyImportMetadata(u.h, u.d); if (u.h.type === 'mf') { if (u.d.folio && !u.h.folio) u.h.folio = String(u.d.folio).replace(/\s+/g, ''); if (u.d.msId && !u.h.msId) u.h.msId = u.d.msId; } });
           d.added.forEach(function (x) { S.holdings.push(draftToHolding(x, mid, source)); counts.a++; });
           var fm = member(mid); if (fm) { fm.lastImport = Date.now(); fm.lastImportSource = source; }
         });
